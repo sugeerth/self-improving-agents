@@ -111,19 +111,42 @@ class TestEvolution(unittest.TestCase):
         # And the trial actually changed something before revert (sanity).
         self.assertIsInstance(skills_during_trial, dict)
 
-    def test_clone_of_dominant_agent(self):
-        graph = diamond_graph()
-        # Make 'left' dominate: heavy weights in and out.
+    def test_clone_targets_the_structural_bottleneck(self):
+        """Cloning must relieve a chokepoint, so it keys on betweenness.
+
+        Here every path from entry to sink is forced through `hub`, while
+        `a` and `b` each carry only their own path. `hub` is the bottleneck
+        by construction, and it is what must be duplicated.
+        """
+        graph = AgentGraph()
+        graph.add_agent(Agent("entry", "router", is_entry=True))
+        graph.add_agent(Agent("a", "worker"))
+        graph.add_agent(Agent("b", "worker"))
+        graph.add_agent(Agent("hub", "chokepoint"))
+        graph.add_agent(Agent("sink", "synth", is_terminal=True))
+        graph.add_edge("entry", "a")
+        graph.add_edge("entry", "b")
+        graph.add_edge("a", "hub")
+        graph.add_edge("b", "hub")
+        graph.add_edge("hub", "sink")
+
+        evolver = AgentEvolver(mutation_rate=0.0, clone_dominance=1.5, seed=0)
+        events = evolver.evolve(graph)
+        self.assertTrue(any("cloned bottleneck hub" in e for e in events), events)
+        self.assertIn("hub_clone", graph.agents)
+        # The clone inherits the bottleneck's wiring, widening the path.
+        self.assertIn(("a", "hub_clone"), graph.edges)
+        self.assertIn(("b", "hub_clone"), graph.edges)
+        self.assertIn(("hub_clone", "sink"), graph.edges)
+
+    def test_clone_ignores_merely_popular_agents(self):
+        """A high-traffic agent that is not a chokepoint is not cloned."""
+        graph = diamond_graph()  # left/right are parallel, neither is a cut point
         graph.edges[("entry", "left")].weight = 1.0
         graph.edges[("left", "sink")].weight = 1.0
-        graph.edges[("entry", "right")].weight = 0.05
-        graph.edges[("right", "sink")].weight = 0.05
-        evolver = AgentEvolver(mutation_rate=0.0, clone_pagerank_threshold=0.2, seed=0)
+        evolver = AgentEvolver(mutation_rate=0.0, clone_dominance=1.5, seed=0)
         events = evolver.evolve(graph)
-        self.assertTrue(any("cloned left" in e for e in events))
-        self.assertIn("left_clone", graph.agents)
-        self.assertIn(("entry", "left_clone"), graph.edges)
-        self.assertIn(("left_clone", "sink"), graph.edges)
+        self.assertFalse(any("cloned" in e for e in events), events)
 
 
 class TestPersistence(unittest.TestCase):

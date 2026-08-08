@@ -36,7 +36,7 @@ class AgentEvolver:
         min_observations: int = 4,
         ema_rate: float = 0.3,
         keep_margin: float = 0.01,
-        clone_pagerank_threshold: float = 0.3,
+        clone_dominance: float = 1.6,
         max_agents: int = 16,
         seed: int | None = None,
     ):
@@ -44,7 +44,7 @@ class AgentEvolver:
         self.min_observations = min_observations
         self.ema_rate = ema_rate
         self.keep_margin = keep_margin
-        self.clone_pagerank_threshold = clone_pagerank_threshold
+        self.clone_dominance = clone_dominance
         self.max_agents = max_agents
         self.rng = random.Random(seed)
         self.reward_ema: dict[str, float] = {}
@@ -99,19 +99,35 @@ class AgentEvolver:
         return [f"mutating {worst} (ema {self._trial.ema_before:.2f})"]
 
     def _maybe_clone(self, graph: AgentGraph) -> list[str]:
+        """Duplicate the graph's worst structural chokepoint.
+
+        Measured with *betweenness*, not PageRank. The distinction is the
+        whole point: PageRank finds the agent the most traffic ends up at
+        (often a terminal — cloning it relieves nothing), while betweenness
+        finds the agent that the most shortest paths must pass *through*.
+        That agent is the bottleneck, and a second copy of it is what
+        actually widens the graph.
+        """
         if len(graph.agents) >= self.max_agents:
             return []
-        pr = graph.pagerank()
+        centrality = graph.bottlenecks()
         workers = {
             name: score
-            for name, score in pr.items()
+            for name, score in centrality.items()
             if not graph.agents[name].is_entry and not graph.agents[name].is_terminal
         }
-        if not workers:
+        if not workers or max(workers.values()) <= 0:
             return []
+        # Dominance = this agent's share of all path-flow, divided by the
+        # share it would hold if flow were spread evenly. 1.0 means a
+        # perfectly balanced graph (nobody is a bottleneck); >1 means one
+        # agent is absorbing disproportionately many shortest paths. Using
+        # the raw share instead would flag every worker in a small graph.
+        total = sum(workers.values())
         top = max(workers, key=workers.get)
+        dominance = (workers[top] / total) * len(workers) if total else 0.0
         clone_name = f"{top}_clone"
-        if workers[top] < self.clone_pagerank_threshold or clone_name in graph.agents:
+        if dominance < self.clone_dominance or clone_name in graph.agents:
             return []
         original = graph.agents[top]
         backend = original.backend
@@ -125,7 +141,7 @@ class AgentEvolver:
                 graph.add_edge(clone_name, dst, weight=stats.weight * 0.9)
             elif dst == top:
                 graph.add_edge(src, clone_name, weight=stats.weight * 0.9)
-        return [f"cloned {top} -> {clone_name} (pagerank {workers[top]:.2f})"]
+        return [f"cloned bottleneck {top} -> {clone_name} ({dominance:.1f}x path-flow)"]
 
     def evolve(self, graph: AgentGraph) -> list[str]:
         """One evolution step; returns human-readable event descriptions."""

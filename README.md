@@ -46,10 +46,10 @@ structural search; PageRank/centrality/community detection are the observability
 | Agents | `graphagents/agent.py` | `Agent` = name + role + system prompt + pluggable backend |
 | Backends | `graphagents/backends.py` | `MockBackend` (deterministic, no API key; mutate/revert/clone, per-call cost) and `AnthropicBackend` (real Claude calls) |
 | Graph | `graphagents/graph.py` | Weighted directed graph; per-task-type learnable edge weights; analytics |
-| Algorithms | `graphagents/algorithms.py` | PageRank, label-propagation communities, Brandes betweenness, softmax — from scratch |
-| Runtime | `graphagents/runtime.py` | Two routers (**softmax** and **UCB1 optimism**); **parallel fan-out** frontiers (real threads); **memory replay**; cost accounting |
+| Algorithms | `graphagents/algorithms.py` | PageRank, label-propagation communities, Brandes betweenness, **reachability/cut-edge detection**, **algebraic connectivity** (Laplacian power iteration), softmax — all from scratch |
+| Runtime | `graphagents/runtime.py` | Three routers (**softmax**, **UCB1 optimism**, **Thompson sampling**); **community-diversified parallel fan-out** (real threads); **memory replay**; cost accounting; decision recording |
 | Memory | `graphagents/memory.py` | `ExperienceStore` — records every run, serves best-known paths for replay |
-| Improvement | `graphagents/improvement.py` | The self-improvement loop (below): EMA and **advantage** (REINFORCE-with-baseline) modes, pruning, rewiring, **plasticity** |
+| Improvement | `graphagents/improvement.py` | The self-improvement loop: **EMA / advantage / true REINFORCE** credit assignment, **credit decay**, **adaptive step sizes**, cut-edge-safe pruning, optimistic rewiring, plasticity, entropy diagnostics |
 | Evolution | `graphagents/evolution.py` | Node-level optimization: mutate-and-select on agents, clone bottleneck agents |
 | Rewards | `graphagents/rewards.py` | Reward shaping: **cost-penalized** (quality per dollar) and length-penalized objectives |
 | Tournament | `graphagents/tournament.py` | **PBT-lite meta-optimization**: a population of graphs; losers inherit winners' learned state with perturbed hyperparameters |
@@ -60,22 +60,53 @@ structural search; PageRank/centrality/community detection are the observability
 
 After each run, an evaluator scores the final output in `[0, 1]`, and:
 
-1. **Reinforce** — every edge on the run's path is updated, per task type and
-   globally. Two modes: `"ema"` (`w ← w + lr·(reward − w)`) and `"advantage"` —
-   REINFORCE-with-baseline style, where a per-task-type running baseline turns
-   rewards into advantages so better-than-average runs strengthen their edges
-   even late in training (the closest stdlib analog of GPTSwarm's REINFORCE
-   edge optimization).
+1. **Assign credit** — every edge on the run's path is updated, per task type
+   and globally, by one of three rules (`ema`, `advantage`, `reinforce`), with
+   optional positional discounting and per-edge adaptive step sizes. Details
+   under [Credit assignment](#credit-assignment).
 2. **Prune** — edges visited often but consistently low-reward are removed
-   (AgentPrune-style sparsification), never disconnecting an agent's last exit.
-3. **Rewire** — occasionally add an exploratory edge between unconnected agents,
-   so routes that don't exist yet can be discovered.
-4. **Anneal** — routing temperature decays across epochs: explore early, exploit late.
+   (AgentPrune-style sparsification) — unless removing one would leave an entry
+   agent unable to reach any terminal, checked by reachability rather than
+   guessed from degree.
+3. **Rewire** — add an exploratory edge between unconnected agents, either at
+   random or (`rewire_strategy="optimistic"`) aimed at the agent with the best
+   attributed reward, so structure search is guided rather than blind.
+4. **Anneal** — softmax routing temperature decays across epochs: explore
+   early, exploit late. UCB and Thompson carry their own exploration instead.
 5. **Remember** — every trace lands in the `ExperienceStore`; the runtime
    replays the best known path for a task type with some probability.
 6. **Evolve** — the `AgentEvolver` mutates the worst-performing agent's backend
-   (kept only if its attributed reward improves, else reverted) and clones an
-   agent when its PageRank shows the whole graph routing through it.
+   (kept only if its attributed reward improves, else reverted) and clones the
+   agent with the highest *betweenness*, i.e. the real structural chokepoint.
+
+## The graph intelligence, and why each piece is there
+
+Plenty of projects import a graph library, print a centrality table, and call
+it graph intelligence. The test that matters is different: **if you switched
+this algorithm off, would anything get worse?** Every algorithm below has a
+job, and `python -m examples.lab` measures what happens when it is removed.
+
+| Algorithm | Its job here | What the audit measures |
+|---|---|---|
+| **Reachability / cut edges** | Refuse to prune an edge that leaves an entry agent unable to reach *any* terminal | The naive "keep ≥1 outgoing edge" rule removes a vital edge and strands every run; the reachability check keeps it |
+| **Label-propagation communities** | Diversify parallel fan-out — same community = densely interconnected = *substitutable*, so two of them is one opinion twice | Perspective coverage **80% → 100%** with diversification on |
+| **Betweenness centrality** | Pick which agent to clone: the structural chokepoint | PageRank would clone `'sink'` — the terminal, popular but relieving nothing. Betweenness correctly targets the hub every path crosses |
+| **Algebraic connectivity** (Fiedler value, power iteration on the Laplacian) | One-number structural health for a topology that edits itself | 1.500 on a healthy graph → **0.000** the moment an agent is isolated |
+| **PageRank** | Descriptive: importance in analytics and node sizing. Optionally biases routing | **Sign flips by configuration** — see below |
+
+### The honest one
+
+Routing bias from PageRank is the mechanism I most expected to justify, and
+the audit refused to confirm it. One configuration produced a clean "it hurts,
+−4.3 points"; sweeping four router/credit configurations flipped the sign in
+three of them (**+1.1 points on average, range −4.3 to +5.9**). The reason is
+structural: PageRank measures where traffic *already* flows, so steering by it
+is partly circular — rich get richer. It stays in the framework as a tunable
+and as an analytics readout, not as a claimed win. The single-config version of
+that result is in the git history precisely because it looked convincing and
+was noise.
+
+That is the standard the rest of the table is held to.
 
 ### Routing strategies
 
@@ -87,6 +118,39 @@ After each run, an evaluator scores the final output in `[0, 1]`, and:
   of the router, not a schedule: edges that stop being visited regain their
   optimism bonus, which is exactly what makes the graph **self-healing under
   drift** (see below).
+- **thompson** (`strategy="thompson"`): Bayesian. Each edge carries a
+  Beta(α, β) posterior over its success rate *per task type*, updated with
+  fractional evidence (`α += r`, `β += 1−r`). Routing samples the posteriors
+  and takes the argmax, so exploration falls out of genuine uncertainty and
+  concentrates automatically as evidence accumulates — no tuning knob at all.
+
+### Credit assignment
+
+How a scalar reward becomes an update on the edges that earned it:
+
+- **`ema`** — `w += lr·(reward − w)`. Converges to the mean reward through
+  that edge.
+- **`advantage`** — a per-task-type baseline turns rewards into advantages, so
+  above-average runs still strengthen their edges late in training when every
+  reward is high.
+- **`reinforce`** — the real policy gradient. The softmax router records which
+  edges were on offer and the probabilities it assigned; the update is the
+  exact log-likelihood gradient in logit space, `(1[chosen] − p)`, so unchosen
+  alternatives are actively pushed down in proportion to the probability the
+  policy wasted on them. This is the GPTSwarm edge rule rather than a
+  stand-in for it. Requires the stochastic softmax policy.
+
+Two refinements apply to any mode: **`credit_decay`** (γ) discounts credit by
+distance from the observed reward, and **`adaptive_lr`** gives each edge an
+AdaGrad-style step (`lr/√(G+1)`) so well-evidenced edges settle while rare ones
+stay plastic.
+
+### Diagnostics
+
+Every epoch reports **normalized policy entropy** (1.0 = uniform routing,
+0.0 = fully deterministic), computed from the decisions actually taken — you
+watch exploration collapse as the graph converges, instead of inferring it.
+It is quantized for small option sets, so read it over a window, not per epoch.
 
 ### Execution modes
 
@@ -124,6 +188,37 @@ to re-try edges it wrote off. UCB recovers in **two epochs** and re-routes to
 the newly-good agent. There is also a `plasticity` option (weights decay
 toward neutral, visit counts shrink) for worlds that drift continuously.
 
+### The learning matrix (`python -m examples.lab`)
+
+Every router crossed with every credit rule, scored by **cumulative regret
+against an oracle** that always routes to the true specialist. Regret is the
+honest metric: final reward flatters a learner that got lucky early, regret
+charges it for every epoch it spent wrong.
+
+```
+router     credit               final         regret  entropy
+softmax    ema           0.877 ± 0.018    2.55 ± 0.46     0.22
+softmax    advantage     0.833 ± 0.061    2.48 ± 0.82     0.31
+softmax    reinforce     0.849 ± 0.038    3.63 ± 0.39     0.32
+ucb        ema           0.862 ± 0.046    1.10 ± 0.12     0.24
+ucb        advantage     0.825 ± 0.028    1.87 ± 0.28     0.37
+thompson   ema           0.852 ± 0.030    2.39 ± 0.19     0.25
+thompson   advantage     0.855 ± 0.023    2.19 ± 0.26     0.32
+```
+
+Two results worth stating plainly:
+
+- **UCB + EMA wins on regret by more than 2×** (1.10 vs 2.19–3.63). Final
+  reward alone would have called this a tie — softmax+EMA even edges it out at
+  0.877. Regret exposes that UCB gets to the right routes *sooner* and stops
+  paying for exploration it no longer needs.
+- **REINFORCE has the worst regret (3.63)** despite being the most
+  theoretically principled rule here. The exact policy gradient is
+  high-variance: with 12 tasks per epoch it spends its early budget pushing
+  probability around before it settles. It is the right tool with more data
+  per update, and the wrong default at this scale. It ships because it is
+  correct and instructive, not because it won.
+
 ### Meta-optimization: tournaments (`python -m examples.tournament_demo`)
 
 The improvement loop has hyperparameters of its own. `Tournament` runs
@@ -142,7 +237,8 @@ python -m examples.demo             # watch the graph learn who's good at what
 python -m examples.benchmark        # 5 policies x 8 seeds, mean ± std
 python -m examples.drift            # self-healing when the world changes
 python -m examples.tournament_demo  # PBT over the loop's hyperparameters
-python -m unittest discover -s tests   # 34 tests, all stdlib
+python -m examples.lab              # learning matrix + graph-intelligence audit
+python -m unittest discover -s tests   # 56 tests, all stdlib
 ```
 
 The demo also writes `learned_graph.json` (warm-startable via

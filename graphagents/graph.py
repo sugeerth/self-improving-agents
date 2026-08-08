@@ -93,12 +93,47 @@ class AgentGraph:
         return algorithms.pagerank(list(self.agents), self._edge_weights(task_type))
 
     def communities(self) -> dict[str, int]:
-        """Emergent agent teams via label propagation."""
+        """Emergent agent teams via label propagation.
+
+        Load-bearing, not decorative: agents that end up in the same
+        community are densely interconnected and therefore *substitutable*
+        — routing a parallel frontier to two of them buys redundancy, not
+        information. The runtime uses this to diversify fan-out.
+        """
         return algorithms.label_propagation(list(self.agents), self._edge_weights())
 
     def bottlenecks(self) -> dict[str, float]:
-        """Betweenness centrality — agents most shortest paths pass through."""
+        """Betweenness centrality — agents most shortest paths pass through.
+
+        This is the textbook definition of a bottleneck, and it is what
+        the evolver clones: duplicating a high-PageRank agent duplicates
+        something *popular*, while duplicating a high-betweenness agent
+        relieves an actual structural chokepoint.
+        """
         return algorithms.betweenness_centrality(list(self.agents), self._edge_weights())
+
+    def algebraic_connectivity(self) -> float:
+        """Fiedler value — spectral structural health (0.0 = disconnected)."""
+        return algorithms.algebraic_connectivity(list(self.agents), self._edge_weights())
+
+    def severs_completion(self, edge: tuple[str, str]) -> bool:
+        """Would removing `edge` leave some entry agent unable to reach any
+        terminal agent?
+
+        A graph that prunes itself can otherwise cut its own throat: the
+        naive "keep at least one outgoing edge" rule happily removes the
+        single link joining two halves of a chain, after which every run
+        dead-ends at max_hops. This is that safety property, checked
+        properly with reachability rather than approximated with degree.
+        """
+        terminals = {name for name, agent in self.agents.items() if agent.is_terminal}
+        if not terminals:
+            return False
+        for entry in self.entry_agents:
+            reached = algorithms.reachable_from([entry.name], self.edges, skip=edge)
+            if not (reached & terminals):
+                return True
+        return False
 
     def analytics_report(self) -> str:
         """Human-readable summary of the graph's current structure."""
@@ -106,7 +141,10 @@ class AgentGraph:
         bc = self.bottlenecks()
         comms = self.communities()
         lines = ["Agent graph analytics", "=" * 40]
-        lines.append(f"agents: {len(self.agents)}  edges: {len(self.edges)}")
+        lines.append(
+            f"agents: {len(self.agents)}  edges: {len(self.edges)}  "
+            f"algebraic connectivity: {self.algebraic_connectivity():.3f}"
+        )
         lines.append("\nPageRank (importance):")
         for name, score in sorted(pr.items(), key=lambda kv: -kv[1]):
             lines.append(f"  {name:<14} {score:.3f}")
