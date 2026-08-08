@@ -44,24 +44,46 @@ structural search; PageRank/centrality/community detection are the observability
 | Layer | Module | What it does |
 |---|---|---|
 | Agents | `graphagents/agent.py` | `Agent` = name + role + system prompt + pluggable backend |
-| Backends | `graphagents/backends.py` | `MockBackend` (deterministic, no API key) and `AnthropicBackend` (real Claude calls) |
+| Backends | `graphagents/backends.py` | `MockBackend` (deterministic, no API key; supports mutate/revert/clone) and `AnthropicBackend` (real Claude calls) |
 | Graph | `graphagents/graph.py` | Weighted directed graph; per-task-type learnable edge weights; analytics |
 | Algorithms | `graphagents/algorithms.py` | PageRank, label-propagation communities, Brandes betweenness, softmax — from scratch |
-| Runtime | `graphagents/runtime.py` | Routes a task hop-by-hop: softmax over `edge_weight(type) × (1 + PageRank bias)` |
-| Improvement | `graphagents/improvement.py` | The self-improvement loop (below) |
+| Runtime | `graphagents/runtime.py` | Softmax routing with PageRank bias; **parallel fan-out** frontiers; **memory replay** |
+| Memory | `graphagents/memory.py` | `ExperienceStore` — records every run, serves best-known paths for replay |
+| Improvement | `graphagents/improvement.py` | The self-improvement loop (below), with EMA and **advantage** (REINFORCE-with-baseline) modes |
+| Evolution | `graphagents/evolution.py` | Node-level optimization: mutate-and-select on agents, clone bottleneck agents |
+| Persistence | `graphagents/persistence.py` | Save/load learned graph state as JSON — training survives across processes |
+| Viz | `graphagents/viz.py` | Self-contained HTML report: network view, training curve, analytics table |
 
 ### The self-improvement loop
 
 After each run, an evaluator scores the final output in `[0, 1]`, and:
 
-1. **Reinforce** — every edge on the run's path moves toward the reward:
-   `w ← w + lr · (reward − w)`, tracked both globally and per task type
-   (a lightweight stand-in for GPTSwarm's REINFORCE edge optimization).
+1. **Reinforce** — every edge on the run's path is updated, per task type and
+   globally. Two modes: `"ema"` (`w ← w + lr·(reward − w)`) and `"advantage"` —
+   REINFORCE-with-baseline style, where a per-task-type running baseline turns
+   rewards into advantages so better-than-average runs strengthen their edges
+   even late in training (the closest stdlib analog of GPTSwarm's REINFORCE
+   edge optimization).
 2. **Prune** — edges visited often but consistently low-reward are removed
    (AgentPrune-style sparsification), never disconnecting an agent's last exit.
 3. **Rewire** — occasionally add an exploratory edge between unconnected agents,
    so routes that don't exist yet can be discovered.
 4. **Anneal** — routing temperature decays across epochs: explore early, exploit late.
+5. **Remember** — every trace lands in the `ExperienceStore`; the runtime
+   replays the best known path for a task type with some probability.
+6. **Evolve** — the `AgentEvolver` mutates the worst-performing agent's backend
+   (kept only if its attributed reward improves, else reverted) and clones an
+   agent when its PageRank shows the whole graph routing through it.
+
+### Execution modes
+
+- **Chain** (default): one agent per hop, sampled from the softmax.
+- **Fan-out** (`GraphRuntime(fanout=k)`): a frontier of up to *k* agents works
+  the task per hop, contributions merge in the shared message history, and the
+  frontier converges when any branch reaches a terminal agent — breadth-limited
+  DAG execution, GPTSwarm-style.
+- **Replay** (`replay_probability > 0` + an `ExperienceStore`): occasionally
+  skip exploration entirely and re-run the best path memory has for this task type.
 
 ## Quickstart
 
@@ -69,8 +91,13 @@ No dependencies, no API key:
 
 ```bash
 python -m examples.demo          # watch the graph learn who's good at what
-python -m unittest discover -s tests   # 9 tests, all stdlib
+python -m examples.benchmark     # compare routing policies head-to-head
+python -m unittest discover -s tests   # 21 tests, all stdlib
 ```
+
+The demo also writes `learned_graph.json` (warm-startable via
+`graphagents.load_state`) and `graph_report.html` — an offline, self-contained
+visualization of the learned network, training curve, and analytics.
 
 Real Claude-backed agents (optional):
 
@@ -100,6 +127,30 @@ coder and research to the researcher — no human wired that in. The analytics r
 (PageRank, betweenness bottlenecks, community structure) prints before and after so
 you can watch importance shift.
 
+### Benchmark: does the graph intelligence pay for itself?
+
+`python -m examples.benchmark` runs the same world and task stream under four
+routing policies (identical seeds):
+
+```
+policy     epoch-0    final   best  routes  edges
+------------------------------------------------
+random       0.396    0.507   0.96    33%     16
+static       0.396    0.452   0.97    33%     16
+ema          0.399    0.605   0.97   100%     21
+full         0.392    0.894   0.97   100%     19
+
+static    -11% vs random routing
+ema       +19% vs random routing
+full      +77% vs random routing
+```
+
+`routes` = fraction of task types whose learned greedy route includes the true
+specialist. The full v0.2 stack (advantage learning + annealing + memory replay
++ evolution) nearly doubles the reward of random routing and finds the right
+specialist for every task type; edge-learning alone (`ema`) finds the routes but
+keeps exploring too long.
+
 ## Using it as a library
 
 ```python
@@ -125,8 +176,12 @@ backend, so plugging in another LLM provider (or a tool-using agent) is one clas
 
 ## Roadmap ideas
 
-- REINFORCE-proper edge optimization with a learned baseline (full GPTSwarm rule)
-- Node-level prompt optimization (evolve system prompts, not just edges)
-- Parallel fan-out along multiple high-weight edges + result merging
-- Persist learned graphs to disk and warm-start new task streams
-- Use betweenness spikes to auto-clone bottleneck agents
+- ~~REINFORCE-style edge optimization with a baseline~~ ✅ v0.2 (`mode="advantage"`)
+- ~~Parallel fan-out along multiple high-weight edges + result merging~~ ✅ v0.2 (`fanout=k`)
+- ~~Persist learned graphs to disk and warm-start new task streams~~ ✅ v0.2 (`save_state`/`load_state`)
+- ~~Auto-clone dominant/bottleneck agents~~ ✅ v0.2 (`AgentEvolver`)
+- ~~Node-level optimization (evolve the agents, not just edges)~~ ✅ v0.2 (mutate-and-select)
+- LLM-driven prompt evolution (rewrite underperformers' system prompts with a critic)
+- True async/parallel execution of fan-out frontiers (threads or asyncio)
+- Multi-graph tournaments: evolve populations of topologies, keep the winner
+- Query-adaptive topologies (G-Designer proper): condition routing on task embeddings
