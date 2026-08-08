@@ -102,15 +102,25 @@ class AgentGraph:
         """
         return algorithms.label_propagation(list(self.agents), self._edge_weights())
 
-    def bottlenecks(self) -> dict[str, float]:
+    def bottlenecks(self, flow_only: bool = True) -> dict[str, float]:
         """Betweenness centrality — agents most shortest paths pass through.
 
-        This is the textbook definition of a bottleneck, and it is what
-        the evolver clones: duplicating a high-PageRank agent duplicates
-        something *popular*, while duplicating a high-betweenness agent
-        relieves an actual structural chokepoint.
+        By default this is restricted to **entry -> terminal** paths, i.e.
+        the routes tasks can actually take. That restriction is the whole
+        difference between a number and a meaningful one: all-pairs
+        betweenness rewards an agent for sitting between two peripheral
+        agents on a route no task ever runs, and in this framework it
+        demonstrably crowned the weakest agents in the graph.
+
+        Pass `flow_only=False` for the classical all-pairs measure.
         """
-        return algorithms.betweenness_centrality(list(self.agents), self._edge_weights())
+        sources = [a.name for a in self.entry_agents] or None
+        targets = [n for n, a in self.agents.items() if a.is_terminal] or None
+        if not flow_only:
+            sources = targets = None
+        return algorithms.betweenness_centrality(
+            list(self.agents), self._edge_weights(), sources=sources, targets=targets
+        )
 
     def algebraic_connectivity(self) -> float:
         """Fiedler value — spectral structural health (0.0 = disconnected)."""
