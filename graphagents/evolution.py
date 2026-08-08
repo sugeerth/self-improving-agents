@@ -110,7 +110,7 @@ class AgentEvolver:
         """
         if len(graph.agents) >= self.max_agents:
             return []
-        centrality = graph.bottlenecks()
+        centrality = graph.bottlenecks()   # entry -> terminal flow only
         workers = {
             name: score
             for name, score in centrality.items()
@@ -118,6 +118,16 @@ class AgentEvolver:
         }
         if not workers or max(workers.values()) <= 0:
             return []
+
+        # Duplicating a chokepoint that performs badly just buys a second
+        # copy of a liability — widening the road to nowhere. Once there is
+        # enough evidence to rank agents, only consider bottlenecks that are
+        # pulling their weight (at or above median attributed reward).
+        rated = {n: self.reward_ema[n] for n in workers if n in self.reward_ema}
+        if len(rated) >= 2:
+            median = sorted(rated.values())[len(rated) // 2]
+            qualified = {n: s for n, s in workers.items() if rated.get(n, median) >= median}
+            workers = qualified or workers
         # Dominance = this agent's share of all path-flow, divided by the
         # share it would hold if flow were spread evenly. 1.0 means a
         # perfectly balanced graph (nobody is a bottleneck); >1 means one

@@ -90,7 +90,7 @@ job, and `python -m examples.lab` measures what happens when it is removed.
 |---|---|---|
 | **Reachability / cut edges** | Refuse to prune an edge that leaves an entry agent unable to reach *any* terminal | The naive "keep ≥1 outgoing edge" rule removes a vital edge and strands every run; the reachability check keeps it |
 | **Label-propagation communities** | Diversify parallel fan-out — same community = densely interconnected = *substitutable*, so two of them is one opinion twice | Perspective coverage **80% → 100%** with diversification on |
-| **Betweenness centrality** | Pick which agent to clone: the structural chokepoint | PageRank would clone `'sink'` — the terminal, popular but relieving nothing. Betweenness correctly targets the hub every path crosses |
+| **Betweenness centrality**, restricted to entry→terminal flow | Pick which agent to clone: the structural chokepoint on routes tasks actually take | PageRank would clone `'sink'` — the terminal, popular but relieving nothing. Flow-restricted betweenness targets the hub every route crosses |
 | **Algebraic connectivity** (Fiedler value, power iteration on the Laplacian) | One-number structural health for a topology that edits itself | 1.500 on a healthy graph → **0.000** the moment an agent is isolated |
 | **PageRank** | Descriptive: importance in analytics and node sizing. Optionally biases routing | **Sign flips by configuration** — see below |
 
@@ -105,6 +105,20 @@ is partly circular — rich get richer. It stays in the framework as a tunable
 and as an analytics readout, not as a claimed win. The single-config version of
 that result is in the git history precisely because it looked convincing and
 was noise.
+
+### The one the audit caught
+
+Betweenness shipped first in its textbook all-pairs form, and looking at an
+actual trained run exposed the flaw: the graph was cloning `junior_coder` and
+`intern` — **its two weakest agents**. All-pairs betweenness credits an agent
+for sitting between two peripheral agents on a route no task ever runs, and in
+an agent graph most node pairs are exactly that.
+
+The fix is to measure flow where flow exists: betweenness restricted to
+**entry → terminal** paths, the only routes a task can take. Two guards came
+with it — an agent off the task route now scores 0.0, and a chokepoint whose
+attributed reward is below median is not cloned, because widening the road to
+nowhere is not an improvement. Both are regression-tested.
 
 That is the standard the rest of the table is held to.
 
@@ -238,7 +252,7 @@ python -m examples.benchmark        # 5 policies x 8 seeds, mean ± std
 python -m examples.drift            # self-healing when the world changes
 python -m examples.tournament_demo  # PBT over the loop's hyperparameters
 python -m examples.lab              # learning matrix + graph-intelligence audit
-python -m unittest discover -s tests   # 56 tests, all stdlib
+python -m unittest discover -s tests   # 59 tests, all stdlib
 ```
 
 The demo also writes `learned_graph.json` (warm-startable via

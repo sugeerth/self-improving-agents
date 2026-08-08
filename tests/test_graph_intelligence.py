@@ -10,6 +10,7 @@ import unittest
 
 from graphagents import (
     Agent,
+    AgentEvolver,
     AgentGraph,
     GraphRuntime,
     MockBackend,
@@ -119,6 +120,66 @@ class TestAlgebraicConnectivity(unittest.TestCase):
         graph.remove_edge("gate", "sink")
         graph.remove_edge("gate", "dead_end")
         self.assertAlmostEqual(graph.algebraic_connectivity(), 0.0, places=6)
+
+
+class TestFlowRestrictedBetweenness(unittest.TestCase):
+    """The measure must count only routes tasks can actually take.
+
+    Regression guard for a real bug: with all-pairs betweenness the demo
+    graph crowned its *weakest* agents as bottlenecks and cloned them,
+    because peripheral agents sit between other peripheral agents on paths
+    no task ever runs.
+    """
+
+    def peripheral_world(self) -> AgentGraph:
+        # Task flow: entry -> worker -> sink. Separately, two peripheral
+        # agents route through `bystander`, which no task ever reaches.
+        graph = AgentGraph()
+        graph.add_agent(Agent("entry", "router", is_entry=True))
+        graph.add_agent(Agent("worker", "worker"))
+        graph.add_agent(Agent("sink", "synth", is_terminal=True))
+        graph.add_agent(Agent("p1", "peripheral"))
+        graph.add_agent(Agent("bystander", "peripheral"))
+        graph.add_agent(Agent("p2", "peripheral"))
+        graph.add_edge("entry", "worker")
+        graph.add_edge("worker", "sink")
+        graph.add_edge("p1", "bystander")
+        graph.add_edge("bystander", "p2")
+        return graph
+
+    def test_flow_betweenness_ignores_paths_no_task_takes(self):
+        graph = self.peripheral_world()
+        flow = graph.bottlenecks()                  # entry -> terminal only
+        all_pairs = graph.bottlenecks(flow_only=False)
+
+        # All-pairs credits the bystander for a route tasks never run.
+        self.assertGreater(all_pairs["bystander"], 0.0)
+        # Flow-restricted correctly gives it nothing, and credits the
+        # agent that actually sits on the task route.
+        self.assertEqual(flow["bystander"], 0.0)
+        self.assertGreater(flow["worker"], 0.0)
+
+    def test_evolver_does_not_clone_an_off_route_agent(self):
+        graph = self.peripheral_world()
+        events = AgentEvolver(mutation_rate=0.0, clone_dominance=1.2, seed=0).evolve(graph)
+        self.assertNotIn("bystander_clone", graph.agents, events)
+
+    def test_evolver_skips_underperforming_bottlenecks(self):
+        """Widening the road to nowhere is not an improvement."""
+        graph = AgentGraph()
+        graph.add_agent(Agent("entry", "router", is_entry=True))
+        graph.add_agent(Agent("weak_hub", "chokepoint"))
+        graph.add_agent(Agent("strong", "worker"))
+        graph.add_agent(Agent("sink", "synth", is_terminal=True))
+        graph.add_edge("entry", "weak_hub")
+        graph.add_edge("entry", "strong")
+        graph.add_edge("weak_hub", "sink")
+        graph.add_edge("strong", "sink")
+
+        evolver = AgentEvolver(mutation_rate=0.0, clone_dominance=0.5, seed=0)
+        evolver.reward_ema = {"weak_hub": 0.05, "strong": 0.95}
+        evolver.evolve(graph)
+        self.assertNotIn("weak_hub_clone", graph.agents)
 
 
 class TestCommunityDiverseFanout(unittest.TestCase):

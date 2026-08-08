@@ -92,48 +92,79 @@ def label_propagation(
     return {node: remap.setdefault(label, len(remap)) for node, label in labels.items()}
 
 
+def _bfs_paths(
+    source: str, adjacency: dict[str, list[str]], nodes: list[str]
+) -> tuple[dict[str, int], dict[str, float]]:
+    """Shortest-path distances and path counts from one source."""
+    dist = {node: -1 for node in nodes}
+    sigma = {node: 0.0 for node in nodes}
+    dist[source] = 0
+    sigma[source] = 1.0
+    queue = deque([source])
+    while queue:
+        v = queue.popleft()
+        for w in adjacency[v]:
+            if dist[w] < 0:
+                dist[w] = dist[v] + 1
+                queue.append(w)
+            if dist[w] == dist[v] + 1:
+                sigma[w] += sigma[v]
+    return dist, sigma
+
+
 def betweenness_centrality(
     nodes: list[str],
     edges: dict[tuple[str, str], float],
+    sources: list[str] | None = None,
+    targets: list[str] | None = None,
 ) -> dict[str, float]:
-    """Brandes' betweenness centrality on the unweighted directed graph.
+    """Betweenness centrality on the unweighted directed graph.
 
     High betweenness = the agent sits on many shortest paths = a routing
-    bottleneck worth watching (or duplicating).
+    bottleneck.
+
+    `sources` and `targets` restrict which paths count. This matters more
+    than it sounds: all-pairs betweenness counts routes *no task ever
+    takes*, so in an agent graph it happily crowns a peripheral agent that
+    happens to sit between two other peripheral agents. Restricting to
+    entry -> terminal measures flow along the routes tasks actually
+    traverse, which is the only flow this system has.
+
+    Uses the σ_s(v)·σ_v(t)/σ_s(t) decomposition (valid when
+    d(s,v) + d(v,t) = d(s,t)), which handles source/target restriction
+    directly.
     """
     adjacency: dict[str, list[str]] = {node: [] for node in nodes}
     for (src, dst) in edges:
-        if src != dst:
+        if src != dst and src in adjacency:
             adjacency[src].append(dst)
 
+    sources = sources if sources is not None else nodes
+    targets = targets if targets is not None else nodes
     centrality = {node: 0.0 for node in nodes}
-    for source in nodes:
-        # BFS single-source shortest paths.
-        stack: list[str] = []
-        preds: dict[str, list[str]] = {node: [] for node in nodes}
-        sigma = {node: 0.0 for node in nodes}
-        sigma[source] = 1.0
-        dist = {node: -1 for node in nodes}
-        dist[source] = 0
-        queue = deque([source])
-        while queue:
-            v = queue.popleft()
-            stack.append(v)
-            for w in adjacency[v]:
-                if dist[w] < 0:
-                    dist[w] = dist[v] + 1
-                    queue.append(w)
-                if dist[w] == dist[v] + 1:
-                    sigma[w] += sigma[v]
-                    preds[w].append(v)
-        # Accumulate dependencies.
-        delta = {node: 0.0 for node in nodes}
-        while stack:
-            w = stack.pop()
-            for v in preds[w]:
-                delta[v] += (sigma[v] / sigma[w]) * (1.0 + delta[w])
-            if w != source:
-                centrality[w] += delta[w]
+    if not sources or not targets:
+        return centrality
+
+    # Single BFS per node; reused across every (source, target) pair.
+    paths = {node: _bfs_paths(node, adjacency, nodes) for node in nodes}
+
+    for source in sources:
+        dist_s, sigma_s = paths[source]
+        for target in targets:
+            if source == target or dist_s[target] < 0:
+                continue
+            total = sigma_s[target]
+            if total <= 0:
+                continue
+            for v in nodes:
+                if v == source or v == target or dist_s[v] < 0:
+                    continue
+                dist_v, sigma_v = paths[v]
+                if dist_v[target] < 0:
+                    continue
+                if dist_s[v] + dist_v[target] != dist_s[target]:
+                    continue   # v is not on any shortest source->target path
+                centrality[v] += sigma_s[v] * sigma_v[target] / total
     return centrality
 
 
