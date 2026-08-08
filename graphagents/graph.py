@@ -15,15 +15,37 @@ from . import algorithms
 
 @dataclass
 class EdgeStats:
-    """Learnable statistics for one directed edge."""
+    """Learnable statistics for one directed edge.
+
+    Three learning surfaces live here:
+    - weight / by_type: point estimates in [0, 1] (EMA / advantage /
+      REINFORCE updates)
+    - posterior: per-task-type Beta(alpha, beta) posteriors for Thompson
+      sampling ("*" is the all-types fallback)
+    - grad_sq: accumulated squared gradient for AdaGrad-style adaptive
+      step sizes
+    """
 
     weight: float = 0.5           # global prior, updated by all task types
     by_type: dict = field(default_factory=dict)   # task_type -> learned weight
     visits: int = 0
     total_reward: float = 0.0
+    posterior: dict = field(default_factory=dict)  # task_type -> [alpha, beta]
+    grad_sq: float = 0.0
 
     def weight_for(self, task_type: str) -> float:
         return self.by_type.get(task_type, self.weight)
+
+    def posterior_for(self, task_type: str) -> tuple[float, float]:
+        alpha, beta = self.posterior.get(task_type, self.posterior.get("*", (1.0, 1.0)))
+        return alpha, beta
+
+    def observe_bernoulli(self, task_type: str, reward: float) -> None:
+        """Update the Beta posteriors with a [0, 1] reward (fractional
+        Bernoulli evidence: alpha += r, beta += 1 - r)."""
+        for key in (task_type, "*"):
+            alpha, beta = self.posterior.get(key, (1.0, 1.0))
+            self.posterior[key] = [alpha + reward, beta + (1.0 - reward)]
 
 
 class AgentGraph:
