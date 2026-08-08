@@ -1,3 +1,5 @@
 __pycache__/
 *.pyc
 .pytest_cache/
+learned_graph.json
+graph_report.html

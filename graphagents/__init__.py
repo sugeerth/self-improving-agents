@@ -14,6 +14,10 @@ from .backends import Backend, MockBackend
 from .graph import AgentGraph
 from .runtime import GraphRuntime, RunTrace
 from .improvement import SelfImprovementLoop
+from .memory import ExperienceStore
+from .evolution import AgentEvolver
+from .persistence import save_state, load_state, graph_state, apply_state
+from .viz import render_html
 
 __all__ = [
     "Agent",
@@ -25,6 +29,13 @@ __all__ = [
     "GraphRuntime",
     "RunTrace",
     "SelfImprovementLoop",
+    "ExperienceStore",
+    "AgentEvolver",
+    "save_state",
+    "load_state",
+    "graph_state",
+    "apply_state",
+    "render_html",
 ]
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"

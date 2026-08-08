@@ -47,6 +47,27 @@ class MockBackend:
         ).hexdigest()[:8]
         return f"[skill={skill:.2f}|{digest}] contribution to: {task.prompt[:60]}"
 
+    # ---- evolution hooks (see graphagents.evolution) -------------------
+
+    def mutate(self, rng) -> dict:
+        """Jitter skills; returns an undo token for `revert`."""
+        undo = {"skills": dict(self.skills), "default_skill": self.default_skill}
+        for task_type in list(self.skills):
+            self.skills[task_type] = min(
+                1.0, max(0.0, self.skills[task_type] + rng.uniform(-0.15, 0.15))
+            )
+        self.default_skill = min(
+            1.0, max(0.0, self.default_skill + rng.uniform(-0.15, 0.15))
+        )
+        return undo
+
+    def revert(self, undo: dict) -> None:
+        self.skills = dict(undo["skills"])
+        self.default_skill = undo["default_skill"]
+
+    def clone(self) -> "MockBackend":
+        return MockBackend(dict(self.skills), self.default_skill)
+
 
 class AnthropicBackend:
     """Real LLM backend using the Anthropic API.

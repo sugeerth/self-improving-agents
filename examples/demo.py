@@ -12,7 +12,18 @@ from __future__ import annotations
 
 import random
 
-from graphagents import Agent, AgentGraph, GraphRuntime, MockBackend, SelfImprovementLoop, Task
+from graphagents import (
+    Agent,
+    AgentEvolver,
+    AgentGraph,
+    ExperienceStore,
+    GraphRuntime,
+    MockBackend,
+    SelfImprovementLoop,
+    Task,
+    render_html,
+    save_state,
+)
 from graphagents.runtime import RunTrace
 
 SEED = 42
@@ -83,14 +94,21 @@ def greedy_route(graph: AgentGraph, task_type: str, start: str = "dispatcher") -
 
 def main() -> None:
     graph = build_graph()
-    runtime = GraphRuntime(graph, max_hops=5, temperature=0.3, seed=SEED)
+    memory = ExperienceStore()
+    runtime = GraphRuntime(
+        graph, max_hops=5, temperature=0.3, seed=SEED,
+        memory=memory, replay_probability=0.25, replay_min_reward=0.8,
+    )
     loop = SelfImprovementLoop(
         runtime,
         evaluator=make_evaluator(graph),
+        mode="advantage",
         learning_rate=0.35,
         prune_threshold=0.28,
         prune_min_visits=6,
         rewire_probability=0.2,
+        memory=memory,
+        evolver=AgentEvolver(seed=SEED),
         seed=SEED,
     )
 
@@ -118,6 +136,10 @@ def main() -> None:
     print("learned routes (greedy):")
     for task_type in ("code", "research", "analysis"):
         print(f"  {task_type:<9} {' -> '.join(greedy_route(graph, task_type))}")
+
+    save_state(graph, "learned_graph.json")
+    report = render_html(graph, history, "graph_report.html")
+    print(f"\nsaved learned state to learned_graph.json; report at {report}")
 
 
 if __name__ == "__main__":
