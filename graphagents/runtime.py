@@ -4,11 +4,16 @@ Routing strategies:
 
 - "softmax" (default): sample the next agent from a softmax over
   (edge weight for this task type) x (1 + PageRank bias). Temperature
-  controls exploration; anneal it during training.
+  controls exploration; anneal it during training. The only stochastic
+  *policy* — required for REINFORCE credit assignment.
 - "ucb": UCB1-style optimism — score = weight + pagerank bias +
   c * sqrt(ln(N)/n) where n is the edge's visit count. Exploration is
   principled and self-tuning: untried edges look attractive until proven
   otherwise, no temperature schedule needed.
+- "thompson": Bayesian — each edge keeps a Beta(alpha, beta) posterior
+  over its success rate per task type; routing samples from the posteriors
+  and takes the argmax. Exploration falls out of posterior uncertainty and
+  concentrates automatically as evidence accumulates.
 
 Execution upgrades beyond plain chain routing:
 
@@ -42,6 +47,22 @@ if TYPE_CHECKING:
 
 
 @dataclass
+class Decision:
+    """One routing decision: which edge was taken, out of which options.
+
+    This is the substrate for proper policy-gradient learning and for
+    policy diagnostics — REINFORCE needs the probabilities the policy
+    actually assigned, and entropy needs the option set.
+    `probs` is populated by the softmax router (aligned with `options`);
+    UCB and Thompson are not stochastic-policy routers, so it is None.
+    """
+
+    chosen: tuple[str, str]
+    options: list[tuple[str, str]]
+    probs: list[float] | None = None
+
+
+@dataclass
 class RunTrace:
     """Everything that happened during one task run."""
 
@@ -49,6 +70,7 @@ class RunTrace:
     path: list[str] = field(default_factory=list)
     messages: list[Message] = field(default_factory=list)
     edges: list[tuple[str, str]] = field(default_factory=list)
+    decisions: list[Decision] = field(default_factory=list)
     reward: float | None = None
     cost: float = 0.0
     replayed: bool = False
@@ -82,8 +104,10 @@ class GraphRuntime:
         replay_min_reward: float = 0.75,
         seed: int | None = None,
     ):
-        if strategy not in ("softmax", "ucb"):
-            raise ValueError(f"unknown strategy {strategy!r}: use 'softmax' or 'ucb'")
+        if strategy not in ("softmax", "ucb", "thompson"):
+            raise ValueError(
+                f"unknown strategy {strategy!r}: use 'softmax', 'ucb', or 'thompson'"
+            )
         self.graph = graph
         self.max_hops = max_hops
         self.strategy = strategy
@@ -119,9 +143,15 @@ class GraphRuntime:
             for dst in self.graph.successors(src):
                 if dst in visited:
                     continue
-                score = self._base_score(src, dst, task, pr)
+                stats = self.graph.edges[(src, dst)]
+                if self.strategy == "thompson":
+                    alpha, beta = stats.posterior_for(task.task_type)
+                    score = self.rng.betavariate(alpha, beta) * (
+                        1.0 + self.pagerank_bias * pr.get(dst, 0.0)
+                    )
+                else:
+                    score = self._base_score(src, dst, task, pr)
                 if self.strategy == "ucb":
-                    stats = self.graph.edges[(src, dst)]
                     total = sum(
                         self.graph.edges[(s, d)].visits
                         for s in frontier
@@ -138,20 +168,45 @@ class GraphRuntime:
         return options
 
     def _sample_expansion(
-        self, frontier: list[str], task: Task, visited: set[str], k: int, pr: dict[str, float]
+        self,
+        frontier: list[str],
+        task: Task,
+        visited: set[str],
+        k: int,
+        pr: dict[str, float],
+        trace: RunTrace | None = None,
     ) -> list[tuple[str, str]]:
-        """Choose up to k unique next agents from the frontier's out-edges."""
+        """Choose up to k unique next agents from the frontier's out-edges.
+
+        Records a Decision per pick (chosen edge, option pool, and — for
+        the softmax policy — the probabilities it assigned).
+        """
         options = self._candidate_edges(frontier, task, visited, pr)
         if not options:
             return []
-        if self.strategy == "ucb":
-            options.sort(key=lambda o: -o[0])
-            return [(src, dst) for (_score, src, dst) in options[:k]]
         chosen: list[tuple[str, str]] = []
+        if self.strategy in ("ucb", "thompson"):
+            options.sort(key=lambda o: -o[0])
+            for rank in range(min(k, len(options))):
+                _score, src, dst = options[rank]
+                chosen.append((src, dst))
+                if trace is not None:
+                    trace.decisions.append(Decision(
+                        chosen=(src, dst),
+                        options=[(s, d) for (_sc, s, d) in options[rank:]],
+                    ))
+            return chosen
         while options and len(chosen) < k:
             probs = softmax([score for (score, _s, _d) in options], self.temperature)
             idx = self.rng.choices(range(len(options)), weights=probs, k=1)[0]
-            _score, src, dst = options.pop(idx)
+            _score, src, dst = options[idx]
+            if trace is not None:
+                trace.decisions.append(Decision(
+                    chosen=(src, dst),
+                    options=[(s, d) for (_sc, s, d) in options],
+                    probs=list(probs),
+                ))
+            options.pop(idx)
             chosen.append((src, dst))
         return chosen
 
@@ -206,7 +261,7 @@ class GraphRuntime:
             if any(self.graph.agents[name].is_terminal for name in frontier):
                 break
 
-            expansion = self._sample_expansion(frontier, task, visited, self.fanout, pr)
+            expansion = self._sample_expansion(frontier, task, visited, self.fanout, pr, trace)
             if not expansion:
                 break
             trace.edges.extend(expansion)

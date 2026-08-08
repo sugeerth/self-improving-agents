@@ -42,7 +42,7 @@ def diamond_graph(cost_left: float = 0.0, cost_right: float = 0.0) -> AgentGraph
 class TestUCBRouting(unittest.TestCase):
     def test_invalid_strategy_rejected(self):
         with self.assertRaises(ValueError):
-            GraphRuntime(diamond_graph(), strategy="thompson")
+            GraphRuntime(diamond_graph(), strategy="epsilon-greedy")
 
     def test_ucb_prefers_unvisited_edges_first(self):
         graph = diamond_graph()
