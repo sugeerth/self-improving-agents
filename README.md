@@ -1,2 +1,132 @@
-# Self-improving-graph-agents-
-Graph agents 
+# Self-Improving Graph Agents
+
+A bare-bones agent framework with a **graph intelligence layer** on top: agents are
+nodes in a weighted directed graph, tasks flow along edges, routing decisions use
+classic network algorithms, and a self-improvement loop rewires the topology based
+on outcomes. Zero dependencies for the core — the whole thing is stdlib Python.
+
+```
+                    ┌──────────────┐
+                    │  dispatcher   │  (entry)
+                    └──┬───┬───┬───┘
+          learned ▲    │   │   │    ▲ pruned
+          weights │    ▼   ▼   ▼    │ edges
+             ┌────────┐ ┌──────┐ ┌─────────────┐
+             │ senior │ │resear│ │ data_analyst │   ... agents as nodes
+             │ coder  │ │ cher │ │              │
+             └───┬────┘ └──┬───┘ └──────┬──────┘
+                 ▼         ▼            ▼
+              ┌─────────────────────────────┐
+              │   reviewer  →  publisher    │  (terminal)
+              └─────────────────────────────┘
+```
+
+## Why a graph layer?
+
+Most popular agent frameworks — [LangChain/LangGraph](https://www.langchain.com/resources/ai-agent-frameworks) (~123k ⭐),
+[MetaGPT](https://github.com/vivy-yi/awesome-agent-orchestration) (~62k ⭐), AutoGen (~53k ⭐), CrewAI (~42k ⭐) — let *you* wire
+the agent topology by hand (a state machine, a crew, a conversation pattern). The graph
+is static; the human is the topology engineer.
+
+The research line this repo draws on treats the topology itself as the thing to learn:
+
+- **[GPTSwarm: Language Agents as Optimizable Graphs](https://proceedings.mlr.press/v235/zhuge24a.html)** (ICML 2024) —
+  agents as computational graphs; edge connectivity optimized with REINFORCE.
+- **AgentPrune** — prune low-value communication edges to cut token cost.
+- **[G-Designer](https://arxiv.org/pdf/2502.11127)**-style work — learn query-adaptive communication topologies.
+
+`graphagents` distills that idea into a minimal, readable core: **the graph is the
+policy**. Edge weights are the learned parameters; pruning and rewiring are the
+structural search; PageRank/centrality/community detection are the observability layer.
+
+## How it works
+
+| Layer | Module | What it does |
+|---|---|---|
+| Agents | `graphagents/agent.py` | `Agent` = name + role + system prompt + pluggable backend |
+| Backends | `graphagents/backends.py` | `MockBackend` (deterministic, no API key) and `AnthropicBackend` (real Claude calls) |
+| Graph | `graphagents/graph.py` | Weighted directed graph; per-task-type learnable edge weights; analytics |
+| Algorithms | `graphagents/algorithms.py` | PageRank, label-propagation communities, Brandes betweenness, softmax — from scratch |
+| Runtime | `graphagents/runtime.py` | Routes a task hop-by-hop: softmax over `edge_weight(type) × (1 + PageRank bias)` |
+| Improvement | `graphagents/improvement.py` | The self-improvement loop (below) |
+
+### The self-improvement loop
+
+After each run, an evaluator scores the final output in `[0, 1]`, and:
+
+1. **Reinforce** — every edge on the run's path moves toward the reward:
+   `w ← w + lr · (reward − w)`, tracked both globally and per task type
+   (a lightweight stand-in for GPTSwarm's REINFORCE edge optimization).
+2. **Prune** — edges visited often but consistently low-reward are removed
+   (AgentPrune-style sparsification), never disconnecting an agent's last exit.
+3. **Rewire** — occasionally add an exploratory edge between unconnected agents,
+   so routes that don't exist yet can be discovered.
+4. **Anneal** — routing temperature decays across epochs: explore early, exploit late.
+
+## Quickstart
+
+No dependencies, no API key:
+
+```bash
+python -m examples.demo          # watch the graph learn who's good at what
+python -m unittest discover -s tests   # 9 tests, all stdlib
+```
+
+Real Claude-backed agents (optional):
+
+```bash
+pip install anthropic
+export ANTHROPIC_API_KEY=...
+python -m examples.claude_demo
+```
+
+### What the demo shows
+
+Eight simulated agents with hidden skills (a strong coder, a weak coder, a strong
+researcher, an intern, an analyst…), uniform edge weights at the start. Over 15
+epochs of mixed code/research/analysis tasks:
+
+```
+mean reward: 0.399 (epoch 0)  ->  0.896 (epoch 14)
+
+learned routes (greedy):
+  code      dispatcher -> senior_coder -> publisher
+  research  dispatcher -> researcher -> publisher
+  analysis  dispatcher -> data_analyst -> publisher
+```
+
+The graph discovers, from rewards alone, that code tasks should route to the senior
+coder and research to the researcher — no human wired that in. The analytics report
+(PageRank, betweenness bottlenecks, community structure) prints before and after so
+you can watch importance shift.
+
+## Using it as a library
+
+```python
+from graphagents import Agent, AgentGraph, GraphRuntime, SelfImprovementLoop, Task
+
+graph = AgentGraph()
+graph.add_agent(Agent("router", "dispatcher", is_entry=True))
+graph.add_agent(Agent("worker", "specialist"))
+graph.add_agent(Agent("finisher", "synthesizer", is_terminal=True))
+graph.add_edge("router", "worker")
+graph.add_edge("worker", "finisher")
+
+runtime = GraphRuntime(graph)
+trace = runtime.run(Task("do the thing", task_type="code"))
+print(trace.path, trace.final_output)
+
+loop = SelfImprovementLoop(runtime, evaluator=my_scoring_fn)
+loop.train([Task("...", "code")] * 8, epochs=10, anneal_to=0.06)
+```
+
+Any object with a `complete(system_prompt, task, history) -> str` method is a valid
+backend, so plugging in another LLM provider (or a tool-using agent) is one class.
+
+## Roadmap ideas
+
+- REINFORCE-proper edge optimization with a learned baseline (full GPTSwarm rule)
+- Node-level prompt optimization (evolve system prompts, not just edges)
+- Parallel fan-out along multiple high-weight edges + result merging
+- Persist learned graphs to disk and warm-start new task streams
+- Use betweenness spikes to auto-clone bottleneck agents
