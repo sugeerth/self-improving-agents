@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Demo runs end to end
+        run: python -m examples.demo
+      - name: Drift recovery
+        run: python -m examples.drift
+      - name: Benchmark (multi-seed)
+        run: python -m examples.benchmark
+      - name: Tournament
+        run: python -m examples.tournament_demo
+      - name: Learning lab (matrix + graph-intelligence audit)
+        run: python -m examples.lab
+      - name: Generalization to unseen task types
+        run: python -m examples.generalization
+      - name: Off-policy evaluation validated against ground truth
+        run: python -m examples.offpolicy_demo
