@@ -32,6 +32,15 @@ class EdgeStats:
     total_reward: float = 0.0
     posterior: dict = field(default_factory=dict)  # task_type -> [alpha, beta]
     grad_sq: float = 0.0
+    model: object = None          # LinUCBModel, for contextual routing
+
+    def contextual_model(self, dimensions: int):
+        """Lazily create this edge's linear reward model."""
+        from .contextual import LinUCBModel
+
+        if self.model is None or getattr(self.model, "dimensions", None) != dimensions:
+            self.model = LinUCBModel(dimensions=dimensions)
+        return self.model
 
     def weight_for(self, task_type: str) -> float:
         return self.by_type.get(task_type, self.weight)

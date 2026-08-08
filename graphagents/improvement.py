@@ -206,7 +206,13 @@ class SelfImprovementLoop:
         task_type = trace.task.task_type
 
         # Bookkeeping shared by every mode: visit counts, reward totals,
-        # and the Beta posteriors that power Thompson routing.
+        # the Beta posteriors that power Thompson routing, and the linear
+        # models that power contextual routing.
+        features = (
+            self.runtime.task_features(trace.task)
+            if self.runtime.strategy == "contextual"
+            else None
+        )
         for edge in trace.edges_used:
             stats = graph.edges.get(edge)
             if stats is None:
@@ -214,6 +220,10 @@ class SelfImprovementLoop:
             stats.visits += 1
             stats.total_reward += reward
             stats.observe_bernoulli(task_type, reward)
+            if features is not None:
+                stats.contextual_model(self.runtime.context_dimensions).update(
+                    features, reward
+                )
 
         if self.mode == "reinforce":
             baseline = self.baselines.get(task_type, 0.5)
@@ -248,6 +258,8 @@ class SelfImprovementLoop:
             stats.grad_sq *= keep
             for key, (alpha, beta) in list(stats.posterior.items()):
                 stats.posterior[key] = [1.0 + (alpha - 1.0) * keep, 1.0 + (beta - 1.0) * keep]
+            if stats.model is not None:
+                stats.model.decay(keep)
 
     # ---- structural updates -------------------------------------------
 
