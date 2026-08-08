@@ -137,6 +137,108 @@ def betweenness_centrality(
     return centrality
 
 
+def reachable_from(
+    sources: list[str],
+    edges: dict[tuple[str, str], float] | set[tuple[str, str]],
+    skip: tuple[str, str] | None = None,
+) -> set[str]:
+    """Every node reachable from `sources`, optionally ignoring one edge.
+
+    Used for cut-edge safety: a self-modifying topology must never prune
+    an edge that severs entry agents from every terminal agent.
+    """
+    adjacency: dict[str, list[str]] = {}
+    for edge in edges:
+        if edge == skip:
+            continue
+        adjacency.setdefault(edge[0], []).append(edge[1])
+
+    seen = set(sources)
+    queue = deque(sources)
+    while queue:
+        node = queue.popleft()
+        for neighbor in adjacency.get(node, ()):
+            if neighbor not in seen:
+                seen.add(neighbor)
+                queue.append(neighbor)
+    return seen
+
+
+def algebraic_connectivity(
+    nodes: list[str],
+    edges: dict[tuple[str, str], float],
+    iterations: int = 400,
+    tol: float = 1e-12,
+) -> float:
+    """Fiedler value: the second-smallest eigenvalue of the graph Laplacian.
+
+    This is the spectral measure of how close a graph is to falling apart:
+    it is exactly 0 for a disconnected graph and grows with redundancy of
+    connection. For a topology that prunes and rewires *itself*, this is
+    the honest structural-health number — a single scalar answering "how
+    much damage can this graph still absorb?".
+
+    Computed with power iteration on the shifted Laplacian M = cI - L,
+    deflated against the known bottom eigenvector (the all-ones vector),
+    so the dominant eigenvalue of the deflated operator is c - lambda_2.
+    """
+    n = len(nodes)
+    if n < 2:
+        return 0.0
+    index = {name: i for i, name in enumerate(nodes)}
+
+    # Undirected weighted projection.
+    weights: list[dict[int, float]] = [{} for _ in range(n)]
+    for (src, dst), w in edges.items():
+        if src == dst:
+            continue
+        i, j = index[src], index[dst]
+        weights[i][j] = weights[i].get(j, 0.0) + w
+        weights[j][i] = weights[j].get(i, 0.0) + w
+    degree = [sum(row.values()) for row in weights]
+    if max(degree) <= 0:
+        return 0.0
+    shift = 2.0 * max(degree)
+
+    # Deterministic start vector, projected orthogonal to the all-ones vector.
+    vector = [math.sin(i + 1.0) for i in range(n)]
+
+    def normalize(vec: list[float]) -> list[float]:
+        mean = sum(vec) / n                      # deflate the ones-eigenvector
+        vec = [v - mean for v in vec]
+        norm = math.sqrt(sum(v * v for v in vec))
+        if norm < 1e-15:
+            return [0.0] * n
+        return [v / norm for v in vec]
+
+    vector = normalize(vector)
+    eigenvalue = 0.0
+    for _ in range(iterations):
+        # M v = (shift - degree_i) v_i + sum_j w_ij v_j
+        product = [
+            (shift - degree[i]) * vector[i]
+            + sum(w * vector[j] for j, w in weights[i].items())
+            for i in range(n)
+        ]
+        product = normalize(product)
+        if not any(product):
+            return 0.0
+        new_eigenvalue = sum(
+            product[i]
+            * (
+                (shift - degree[i]) * product[i]
+                + sum(w * product[j] for j, w in weights[i].items())
+            )
+            for i in range(n)
+        )
+        vector = product
+        if abs(new_eigenvalue - eigenvalue) < tol:
+            eigenvalue = new_eigenvalue
+            break
+        eigenvalue = new_eigenvalue
+    return max(0.0, shift - eigenvalue)
+
+
 def softmax(scores: list[float], temperature: float = 1.0) -> list[float]:
     """Numerically stable softmax used for probabilistic routing."""
     if not scores:

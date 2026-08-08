@@ -26,3 +26,5 @@ jobs:
         run: python -m examples.benchmark
       - name: Tournament
         run: python -m examples.tournament_demo
+      - name: Learning lab (matrix + graph-intelligence audit)
+        run: python -m examples.lab

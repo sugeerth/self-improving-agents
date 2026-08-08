@@ -252,14 +252,27 @@ class SelfImprovementLoop:
     # ---- structural updates -------------------------------------------
 
     def _prune(self) -> list[tuple[str, str]]:
+        """Remove edges the graph has learned are bad — but never one that
+        severs the graph's ability to finish a run.
+
+        The safety check is reachability, not degree. Keeping "at least one
+        outgoing edge" per node is not sufficient: in a chain, the single
+        link joining two halves passes that test, and removing it strands
+        every run at max_hops. `severs_completion` asks the real question —
+        can each entry agent still reach some terminal? — and that is what
+        makes autonomous topology surgery safe.
+        """
         graph = self.runtime.graph
         pruned = []
         for edge, stats in list(graph.edges.items()):
-            if stats.visits >= self.prune_min_visits and stats.weight < self.prune_threshold:
-                # Never disconnect an agent's only outgoing edge.
-                if len(graph.successors(edge[0])) > 1:
-                    graph.remove_edge(*edge)
-                    pruned.append(edge)
+            if stats.visits < self.prune_min_visits or stats.weight >= self.prune_threshold:
+                continue
+            if len(graph.successors(edge[0])) <= 1:
+                continue
+            if graph.severs_completion(edge):
+                continue   # cut edge: pruning it would strand runs
+            graph.remove_edge(*edge)
+            pruned.append(edge)
         return pruned
 
     def _rewire_candidates(self) -> list[tuple[str, str]]:

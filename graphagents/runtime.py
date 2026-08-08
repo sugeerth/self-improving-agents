@@ -99,6 +99,7 @@ class GraphRuntime:
         pagerank_bias: float = 0.5,
         fanout: int = 1,
         parallel: bool = False,
+        diverse_fanout: bool = True,
         memory: "ExperienceStore | None" = None,
         replay_probability: float = 0.0,
         replay_min_reward: float = 0.75,
@@ -116,6 +117,7 @@ class GraphRuntime:
         self.pagerank_bias = pagerank_bias
         self.fanout = max(1, fanout)
         self.parallel = parallel
+        self.diverse_fanout = diverse_fanout
         self.memory = memory
         self.replay_probability = replay_probability
         self.replay_min_reward = replay_min_reward
@@ -167,6 +169,27 @@ class GraphRuntime:
         self.rng.shuffle(options)  # random tie-breaking for deterministic scores
         return options
 
+    def _filter_for_diversity(
+        self,
+        options: list[tuple[float, str, str]],
+        taken_communities: set[int],
+        communities: dict[str, int],
+    ) -> list[tuple[float, str, str]]:
+        """Restrict a fan-out pick to communities not already represented.
+
+        Community structure identifies *substitutable* agents: densely
+        interconnected agents play the same structural role. Sending two
+        members of one community the same task in parallel buys a second
+        opinion from the same viewpoint. Preferring an unrepresented
+        community buys an actually different one. If every community is
+        already covered, this is a no-op and normal scoring resumes.
+        """
+        fresh = [
+            option for option in options
+            if communities.get(option[2], -1) not in taken_communities
+        ]
+        return fresh or options
+
     def _sample_expansion(
         self,
         frontier: list[str],
@@ -175,6 +198,7 @@ class GraphRuntime:
         k: int,
         pr: dict[str, float],
         trace: RunTrace | None = None,
+        communities: dict[str, int] | None = None,
     ) -> list[tuple[str, str]]:
         """Choose up to k unique next agents from the frontier's out-edges.
 
@@ -184,29 +208,46 @@ class GraphRuntime:
         options = self._candidate_edges(frontier, task, visited, pr)
         if not options:
             return []
+        diversify = bool(communities) and self.diverse_fanout and k > 1
+        taken: set[int] = set()
         chosen: list[tuple[str, str]] = []
+
         if self.strategy in ("ucb", "thompson"):
             options.sort(key=lambda o: -o[0])
-            for rank in range(min(k, len(options))):
-                _score, src, dst = options[rank]
+            while options and len(chosen) < k:
+                pool = (
+                    self._filter_for_diversity(options, taken, communities)
+                    if diversify else options
+                )
+                _score, src, dst = pool[0]
                 chosen.append((src, dst))
                 if trace is not None:
                     trace.decisions.append(Decision(
                         chosen=(src, dst),
-                        options=[(s, d) for (_sc, s, d) in options[rank:]],
+                        options=[(s, d) for (_sc, s, d) in options],
                     ))
+                if diversify:
+                    taken.add(communities.get(dst, -1))
+                options = [o for o in options if o[2] != dst]
             return chosen
+
         while options and len(chosen) < k:
-            probs = softmax([score for (score, _s, _d) in options], self.temperature)
-            idx = self.rng.choices(range(len(options)), weights=probs, k=1)[0]
-            _score, src, dst = options[idx]
+            pool = (
+                self._filter_for_diversity(options, taken, communities)
+                if diversify else options
+            )
+            probs = softmax([score for (score, _s, _d) in pool], self.temperature)
+            idx = self.rng.choices(range(len(pool)), weights=probs, k=1)[0]
+            _score, src, dst = pool[idx]
             if trace is not None:
                 trace.decisions.append(Decision(
                     chosen=(src, dst),
-                    options=[(s, d) for (_sc, s, d) in options],
+                    options=[(s, d) for (_sc, s, d) in pool],
                     probs=list(probs),
                 ))
-            options.pop(idx)
+            if diversify:
+                taken.add(communities.get(dst, -1))
+            options = [o for o in options if o[2] != dst]
             chosen.append((src, dst))
         return chosen
 
@@ -253,7 +294,14 @@ class GraphRuntime:
         trace = RunTrace(task=task)
         frontier = [self._pick_entry(task)]
         visited: set[str] = set()
-        pr = self.graph.pagerank(task.task_type)  # once per run, not per hop
+        # Structural analysis once per run — edge weights only change
+        # between runs, so recomputing per hop would be pure waste.
+        pr = self.graph.pagerank(task.task_type)
+        communities = (
+            self.graph.communities()
+            if self.diverse_fanout and self.fanout > 1
+            else None
+        )
 
         for _ in range(self.max_hops):
             visited.update(frontier)
@@ -261,7 +309,9 @@ class GraphRuntime:
             if any(self.graph.agents[name].is_terminal for name in frontier):
                 break
 
-            expansion = self._sample_expansion(frontier, task, visited, self.fanout, pr, trace)
+            expansion = self._sample_expansion(
+                frontier, task, visited, self.fanout, pr, trace, communities
+            )
             if not expansion:
                 break
             trace.edges.extend(expansion)
