@@ -1,22 +1,35 @@
 """Execution engine: routes a task through the agent graph.
 
-Routing is probabilistic: at each hop the next agent is sampled from a
-softmax over (edge weight for this task type) x (1 + PageRank bias of the
-candidate). Low temperature = exploit learned routes; high = explore.
+Routing strategies:
 
-Two execution upgrades beyond plain chain routing:
+- "softmax" (default): sample the next agent from a softmax over
+  (edge weight for this task type) x (1 + PageRank bias). Temperature
+  controls exploration; anneal it during training.
+- "ucb": UCB1-style optimism — score = weight + pagerank bias +
+  c * sqrt(ln(N)/n) where n is the edge's visit count. Exploration is
+  principled and self-tuning: untried edges look attractive until proven
+  otherwise, no temperature schedule needed.
+
+Execution upgrades beyond plain chain routing:
 
 - fan-out: with `fanout > 1`, a *frontier* of up to k agents works the task
-  in parallel each hop, and their contributions merge in the shared message
-  history (GPTSwarm-style DAG execution, breadth-limited).
+  each hop. Frontier agents all see the same pre-frontier history (true
+  parallel semantics) and, with `parallel=True`, actually run concurrently
+  in threads — a real wall-clock win for network-bound LLM backends.
 - memory replay: given an ExperienceStore, the runtime occasionally replays
-  the best path it has ever recorded for this task type instead of
-  exploring — memory-backed exploitation.
+  the best path it has ever recorded for this task type.
+- cost accounting: each agent's backend may declare `cost_per_call`; the
+  trace accumulates total cost so evaluators can optimize quality-per-cost.
+
+PageRank is computed once per run (edge weights only change between runs),
+not once per hop.
 """
 
 from __future__ import annotations
 
+import math
 import random
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -37,6 +50,7 @@ class RunTrace:
     messages: list[Message] = field(default_factory=list)
     edges: list[tuple[str, str]] = field(default_factory=list)
     reward: float | None = None
+    cost: float = 0.0
     replayed: bool = False
 
     @property
@@ -57,19 +71,27 @@ class GraphRuntime:
         self,
         graph: AgentGraph,
         max_hops: int = 6,
+        strategy: str = "softmax",
         temperature: float = 0.25,
+        ucb_c: float = 0.4,
         pagerank_bias: float = 0.5,
         fanout: int = 1,
+        parallel: bool = False,
         memory: "ExperienceStore | None" = None,
         replay_probability: float = 0.0,
         replay_min_reward: float = 0.75,
         seed: int | None = None,
     ):
+        if strategy not in ("softmax", "ucb"):
+            raise ValueError(f"unknown strategy {strategy!r}: use 'softmax' or 'ucb'")
         self.graph = graph
         self.max_hops = max_hops
+        self.strategy = strategy
         self.temperature = temperature
+        self.ucb_c = ucb_c
         self.pagerank_bias = pagerank_bias
         self.fanout = max(1, fanout)
+        self.parallel = parallel
         self.memory = memory
         self.replay_probability = replay_probability
         self.replay_min_reward = replay_min_reward
@@ -83,40 +105,73 @@ class GraphRuntime:
             raise RuntimeError("graph has no entry agent (set is_entry=True on one)")
         return self.rng.choice(entries).name
 
-    def _edge_score(self, src: str, dst: str, task: Task, pr: dict[str, float]) -> float:
+    def _base_score(self, src: str, dst: str, task: Task, pr: dict[str, float]) -> float:
         return self.graph.edges[(src, dst)].weight_for(task.task_type) * (
             1.0 + self.pagerank_bias * pr.get(dst, 0.0)
         )
 
-    def _sample_expansion(
-        self, frontier: list[str], task: Task, visited: set[str], k: int
-    ) -> list[tuple[str, str]]:
-        """Sample up to k unique next agents from the frontier's out-edges."""
-        pr = self.graph.pagerank(task.task_type)
-        candidates: dict[str, tuple[float, str]] = {}  # dst -> (best score, src)
+    def _candidate_edges(
+        self, frontier: list[str], task: Task, visited: set[str], pr: dict[str, float]
+    ) -> list[tuple[float, str, str]]:
+        """All (score, src, dst) expansion options, deduped by dst (best src wins)."""
+        best: dict[str, tuple[float, str]] = {}
         for src in frontier:
             for dst in self.graph.successors(src):
                 if dst in visited:
                     continue
-                score = self._edge_score(src, dst, task, pr)
-                if dst not in candidates or score > candidates[dst][0]:
-                    candidates[dst] = (score, src)
+                score = self._base_score(src, dst, task, pr)
+                if self.strategy == "ucb":
+                    stats = self.graph.edges[(src, dst)]
+                    total = sum(
+                        self.graph.edges[(s, d)].visits
+                        for s in frontier
+                        for d in self.graph.successors(s)
+                        if d not in visited
+                    )
+                    score += self.ucb_c * math.sqrt(
+                        math.log(total + math.e) / (stats.visits + 1)
+                    )
+                if dst not in best or score > best[dst][0]:
+                    best[dst] = (score, src)
+        options = [(score, src, dst) for dst, (score, src) in best.items()]
+        self.rng.shuffle(options)  # random tie-breaking for deterministic scores
+        return options
 
+    def _sample_expansion(
+        self, frontier: list[str], task: Task, visited: set[str], k: int, pr: dict[str, float]
+    ) -> list[tuple[str, str]]:
+        """Choose up to k unique next agents from the frontier's out-edges."""
+        options = self._candidate_edges(frontier, task, visited, pr)
+        if not options:
+            return []
+        if self.strategy == "ucb":
+            options.sort(key=lambda o: -o[0])
+            return [(src, dst) for (_score, src, dst) in options[:k]]
         chosen: list[tuple[str, str]] = []
-        pool = list(candidates.items())  # [(dst, (score, src))]
-        while pool and len(chosen) < k:
-            probs = softmax([score for _dst, (score, _src) in pool], self.temperature)
-            idx = self.rng.choices(range(len(pool)), weights=probs, k=1)[0]
-            dst, (_score, src) = pool.pop(idx)
+        while options and len(chosen) < k:
+            probs = softmax([score for (score, _s, _d) in options], self.temperature)
+            idx = self.rng.choices(range(len(options)), weights=probs, k=1)[0]
+            _score, src, dst = options.pop(idx)
             chosen.append((src, dst))
         return chosen
 
-    # ---- execution modes ----------------------------------------------
+    # ---- execution -----------------------------------------------------
 
-    def _execute(self, trace: RunTrace, name: str) -> None:
-        agent = self.graph.agents[name]
-        trace.path.append(name)
-        trace.messages.append(agent.handle(trace.task, trace.messages))
+    def _run_frontier(self, trace: RunTrace, frontier: list[str]) -> None:
+        """Execute a frontier: all agents see the same pre-frontier history."""
+        snapshot = list(trace.messages)
+        agents = [self.graph.agents[name] for name in frontier]
+        if self.parallel and len(agents) > 1:
+            with ThreadPoolExecutor(max_workers=len(agents)) as pool:
+                results = list(
+                    pool.map(lambda a: a.handle(trace.task, snapshot), agents)
+                )
+        else:
+            results = [agent.handle(trace.task, snapshot) for agent in agents]
+        for agent, message in zip(agents, results):
+            trace.path.append(agent.name)
+            trace.messages.append(message)
+            trace.cost += getattr(agent.backend, "cost_per_call", 0.0)
 
     def _run_path(self, task: Task, path: tuple[str, ...]) -> RunTrace:
         """Replay a fixed agent sequence (memory exploitation)."""
@@ -124,7 +179,7 @@ class GraphRuntime:
         for i, name in enumerate(path):
             if name not in self.graph.agents:
                 break
-            self._execute(trace, name)
+            self._run_frontier(trace, [name])
             if i > 0:
                 trace.edges.append((path[i - 1], name))
         return trace
@@ -143,18 +198,15 @@ class GraphRuntime:
         trace = RunTrace(task=task)
         frontier = [self._pick_entry(task)]
         visited: set[str] = set()
+        pr = self.graph.pagerank(task.task_type)  # once per run, not per hop
 
         for _ in range(self.max_hops):
-            terminal_reached = False
-            for name in frontier:
-                visited.add(name)
-                self._execute(trace, name)
-                if self.graph.agents[name].is_terminal:
-                    terminal_reached = True
-            if terminal_reached:
+            visited.update(frontier)
+            self._run_frontier(trace, frontier)
+            if any(self.graph.agents[name].is_terminal for name in frontier):
                 break
 
-            expansion = self._sample_expansion(frontier, task, visited, self.fanout)
+            expansion = self._sample_expansion(frontier, task, visited, self.fanout, pr)
             if not expansion:
                 break
             trace.edges.extend(expansion)

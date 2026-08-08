@@ -33,9 +33,15 @@ class MockBackend:
     comes from hashing the inputs — no randomness, so tests are stable.
     """
 
-    def __init__(self, skills: dict[str, float] | None = None, default_skill: float = 0.3):
+    def __init__(
+        self,
+        skills: dict[str, float] | None = None,
+        default_skill: float = 0.3,
+        cost_per_call: float = 0.0,
+    ):
         self.skills = skills or {}
         self.default_skill = default_skill
+        self.cost_per_call = cost_per_call
 
     def skill_for(self, task_type: str) -> float:
         return self.skills.get(task_type, self.default_skill)
@@ -66,7 +72,7 @@ class MockBackend:
         self.default_skill = undo["default_skill"]
 
     def clone(self) -> "MockBackend":
-        return MockBackend(dict(self.skills), self.default_skill)
+        return MockBackend(dict(self.skills), self.default_skill, self.cost_per_call)
 
 
 class AnthropicBackend:
@@ -76,12 +82,15 @@ class AnthropicBackend:
     (ANTHROPIC_API_KEY, or an `ant auth login` profile).
     """
 
-    def __init__(self, model: str = "claude-opus-5", max_tokens: int = 1024):
+    def __init__(
+        self, model: str = "claude-opus-5", max_tokens: int = 1024, cost_per_call: float = 1.0
+    ):
         import anthropic
 
         self.client = anthropic.Anthropic()
         self.model = model
         self.max_tokens = max_tokens
+        self.cost_per_call = cost_per_call  # relative cost unit for cost-aware routing
 
     def complete(self, system_prompt: str, task: "Task", history: list["Message"]) -> str:
         context = "\n\n".join(f"[{m.sender}]: {m.content}" for m in history[-6:])

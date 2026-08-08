@@ -96,7 +96,7 @@ def main() -> None:
     graph = build_graph()
     memory = ExperienceStore()
     runtime = GraphRuntime(
-        graph, max_hops=5, temperature=0.3, seed=SEED,
+        graph, max_hops=5, strategy="ucb", ucb_c=0.5, seed=SEED,
         memory=memory, replay_probability=0.25, replay_min_reward=0.8,
     )
     loop = SelfImprovementLoop(
@@ -122,7 +122,7 @@ def main() -> None:
     print(graph.analytics_report())
     print()
 
-    history = loop.train(tasks, epochs=15, anneal_to=0.06)
+    history = loop.train(tasks, epochs=15)  # UCB needs no temperature schedule
 
     print()
     print("AFTER training")
@@ -138,7 +138,13 @@ def main() -> None:
         print(f"  {task_type:<9} {' -> '.join(greedy_route(graph, task_type))}")
 
     save_state(graph, "learned_graph.json")
-    report = render_html(graph, history, "graph_report.html")
+    report = render_html(
+        graph,
+        history,
+        "graph_report.html",
+        edge_history=loop.edge_history,
+        routes={t: greedy_route(graph, t) for t in ("code", "research", "analysis")},
+    )
     print(f"\nsaved learned state to learned_graph.json; report at {report}")
 
 

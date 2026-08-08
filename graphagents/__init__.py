@@ -17,6 +17,8 @@ from .improvement import SelfImprovementLoop
 from .memory import ExperienceStore
 from .evolution import AgentEvolver
 from .persistence import save_state, load_state, graph_state, apply_state
+from .rewards import cost_penalized, length_penalized
+from .tournament import Tournament, TournamentResult
 from .viz import render_html
 
 __all__ = [
@@ -35,7 +37,11 @@ __all__ = [
     "load_state",
     "graph_state",
     "apply_state",
+    "cost_penalized",
+    "length_penalized",
+    "Tournament",
+    "TournamentResult",
     "render_html",
 ]
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"

@@ -32,17 +32,17 @@ CSS = """
 :root { color-scheme: light;
   --surface:#fcfcfb; --page:#f9f9f7; --ink:#0b0b0b; --ink-2:#52514e;
   --muted:#898781; --grid:#e1e0d9; --axis:#c3c2b7; --border:rgba(11,11,11,.1);
-  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; }
+  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100; --s5:#e87ba4; --s6:#008300; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   color-scheme: dark;
   --surface:#1a1a19; --page:#0d0d0d; --ink:#ffffff; --ink-2:#c3c2b7;
   --muted:#898781; --grid:#2c2c2a; --axis:#383835; --border:rgba(255,255,255,.1);
-  --s1:#3987e5; --s2:#d95926; --s3:#199e70; } }
+  --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#d55181; --s6:#008300; } }
 :root[data-theme="dark"] {
   color-scheme: dark;
   --surface:#1a1a19; --page:#0d0d0d; --ink:#ffffff; --ink-2:#c3c2b7;
   --muted:#898781; --grid:#2c2c2a; --axis:#383835; --border:rgba(255,255,255,.1);
-  --s1:#3987e5; --s2:#d95926; --s3:#199e70; }
+  --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#d55181; --s6:#008300; }
 body { background:var(--page); color:var(--ink); margin:0; padding:24px;
   font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
 h1 { font-size:20px; margin:0 0 4px; } h2 { font-size:15px; margin:24px 0 8px; }
@@ -191,6 +191,63 @@ def _curve_svg(history: list["EpochStats"]) -> str:
     return "".join(parts) + script
 
 
+def _edge_history_svg(edge_history: list[dict[tuple[str, str], float]]) -> str:
+    """Weight trajectories for the strongest edges — watch the topology learn."""
+    if not edge_history:
+        return ""
+    final = edge_history[-1]
+    top_edges = sorted(final, key=lambda e: -final[e])[:6]
+    width, height = 720, 220
+    pad_l, pad_r, pad_t, pad_b = 40, 16, 12, 24
+    plot_w, plot_h = width - pad_l - pad_r, height - pad_t - pad_b
+    n = len(edge_history)
+
+    def x(i: int) -> float:
+        return pad_l + plot_w * i / max(1, n - 1)
+
+    def y(v: float) -> float:
+        return pad_t + plot_h * (1.0 - max(0.0, min(1.0, v)))
+
+    parts = [
+        f'<svg viewBox="0 0 {width} {height}" width="100%" role="img" '
+        f'aria-label="Edge weight trajectories across epochs">'
+    ]
+    for tick in (0.0, 0.5, 1.0):
+        ty = y(tick)
+        parts.append(
+            f'<line x1="{pad_l}" y1="{ty:.1f}" x2="{pad_l + plot_w}" y2="{ty:.1f}" '
+            f'stroke="var(--grid)" stroke-width="1"/>'
+            f'<text x="{pad_l - 6}" y="{ty + 4:.1f}" text-anchor="end">{tick:g}</text>'
+        )
+    legend = ['<div class="legend">']
+    for slot, edge in enumerate(top_edges, start=1):
+        points = " ".join(
+            f"{x(i):.1f},{y(snapshot.get(edge, 0.0)):.1f}"
+            for i, snapshot in enumerate(edge_history)
+        )
+        parts.append(
+            f'<polyline points="{points}" fill="none" stroke="var(--s{slot})" '
+            f'stroke-width="2"><title>{html.escape(edge[0])} → {html.escape(edge[1])}'
+            f'</title></polyline>'
+        )
+        legend.append(
+            f'<span><span class="swatch" style="background:var(--s{slot})"></span>'
+            f"{html.escape(edge[0])} &rarr; {html.escape(edge[1])}</span>"
+        )
+    legend.append("</div>")
+    parts.append("</svg>")
+    return "".join(legend) + "".join(parts)
+
+
+def _routes_table(routes: dict[str, list[str]]) -> str:
+    rows = "".join(
+        f"<tr><td>{html.escape(task_type)}</td>"
+        f"<td>{html.escape(' → '.join(route))}</td></tr>"
+        for task_type, route in sorted(routes.items())
+    )
+    return f"<table><tr><th>task type</th><th>learned route (greedy)</th></tr>{rows}</table>"
+
+
 def _analytics_table(graph: AgentGraph) -> str:
     pagerank = graph.pagerank()
     betweenness = graph.bottlenecks()
@@ -205,13 +262,37 @@ def _analytics_table(graph: AgentGraph) -> str:
     )
 
 
-def render_html(graph: AgentGraph, history: list["EpochStats"], path: str | Path) -> Path:
-    """Write the report; returns the output path."""
+def render_html(
+    graph: AgentGraph,
+    history: list["EpochStats"],
+    path: str | Path,
+    edge_history: list[dict[tuple[str, str], float]] | None = None,
+    routes: dict[str, list[str]] | None = None,
+) -> Path:
+    """Write the report; returns the output path.
+
+    Optional extras: `edge_history` (from SelfImprovementLoop.edge_history)
+    adds a weight-trajectory chart; `routes` adds a learned-routes table.
+    """
     improvement = ""
     if history:
         improvement = (
             f"mean reward {history[0].mean_reward:.3f} (epoch {history[0].epoch}) "
             f"&rarr; {history[-1].mean_reward:.3f} (epoch {history[-1].epoch})"
+        )
+    edge_card = ""
+    if edge_history:
+        edge_card = (
+            '<div class="card"><h2 style="margin-top:0">Edge weights over time</h2>'
+            '<p class="sub">The six strongest learned edges. Rising lines are '
+            "routes the graph discovered; falling lines are routes it abandoned.</p>"
+            f"{_edge_history_svg(edge_history)}</div>"
+        )
+    routes_card = ""
+    if routes:
+        routes_card = (
+            '<div class="card"><h2 style="margin-top:0">Learned routes</h2>'
+            f"{_routes_table(routes)}</div>"
         )
     doc = f"""<!doctype html>
 <html><head><meta charset="utf-8">
@@ -226,10 +307,12 @@ def render_html(graph: AgentGraph, history: list["EpochStats"], path: str | Path
   <span><span class="swatch" style="background:var(--s2)"></span>best reward</span>
 </div>
 {_curve_svg(history)}<div id="readout"></div></div>
+{edge_card}
 <div class="card"><h2 style="margin-top:0">Agent network</h2>
 <p class="sub">Node size = PageRank &middot; node color = community &middot;
 edge thickness = learned weight. Hover for details.</p>
 {_network_svg(graph)}</div>
+{routes_card}
 <div class="card"><h2 style="margin-top:0">Analytics</h2>{_analytics_table(graph)}</div>
 </body></html>"""
     out = Path(path)
