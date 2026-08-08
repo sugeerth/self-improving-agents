@@ -69,6 +69,7 @@ class SelfImprovementLoop:
         prune_threshold: float = 0.15,
         prune_min_visits: int = 5,
         rewire_probability: float = 0.15,
+        plasticity: float = 0.0,
         memory: "ExperienceStore | None" = None,
         evolver: "AgentEvolver | None" = None,
         seed: int | None = None,
@@ -83,11 +84,13 @@ class SelfImprovementLoop:
         self.prune_threshold = prune_threshold
         self.prune_min_visits = prune_min_visits
         self.rewire_probability = rewire_probability
+        self.plasticity = plasticity
         self.memory = memory if memory is not None else runtime.memory
         self.evolver = evolver
         self.rng = random.Random(seed)
         self.baselines: dict[str, float] = {}
         self.history: list[EpochStats] = []
+        self.edge_history: list[dict[tuple[str, str], float]] = []
 
     # ---- credit assignment --------------------------------------------
 
@@ -116,6 +119,22 @@ class SelfImprovementLoop:
         if self.mode == "advantage":
             baseline = self.baselines.get(task_type, 0.5)
             self.baselines[task_type] = baseline + self.baseline_rate * (reward - baseline)
+
+    def _forget(self) -> None:
+        """Plasticity: decay weights toward the neutral prior and shrink
+        visit counts, so stale knowledge fades and the graph can re-adapt
+        when the world drifts (agents change, tasks shift).
+
+        Under UCB routing, shrinking `visits` re-opens the exploration bonus
+        for edges that were long since written off.
+        """
+        if self.plasticity <= 0:
+            return
+        for stats in self.runtime.graph.edges.values():
+            stats.weight += self.plasticity * (0.5 - stats.weight)
+            for task_type in stats.by_type:
+                stats.by_type[task_type] += self.plasticity * (0.5 - stats.by_type[task_type])
+            stats.visits = int(stats.visits * (1.0 - self.plasticity))
 
     # ---- structural updates -------------------------------------------
 
@@ -166,9 +185,13 @@ class SelfImprovementLoop:
             if self.evolver is not None:
                 self.evolver.observe(trace, reward, self.runtime.graph)
 
+        self._forget()
         pruned = self._prune()
         added = self._rewire()
         events = self.evolver.evolve(self.runtime.graph) if self.evolver else []
+        self.edge_history.append(
+            {edge: s.weight for edge, s in self.runtime.graph.edges.items()}
+        )
         stats = EpochStats(
             epoch=epoch,
             mean_reward=sum(rewards) / len(rewards) if rewards else 0.0,
