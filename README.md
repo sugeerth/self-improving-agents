@@ -47,7 +47,12 @@ structural search; PageRank/centrality/community detection are the observability
 | Backends | `graphagents/backends.py` | `MockBackend` (deterministic, no API key; mutate/revert/clone, per-call cost) and `AnthropicBackend` (real Claude calls) |
 | Graph | `graphagents/graph.py` | Weighted directed graph; per-task-type learnable edge weights; analytics |
 | Algorithms | `graphagents/algorithms.py` | PageRank, label-propagation communities, Brandes betweenness, **reachability/cut-edge detection**, **algebraic connectivity** (Laplacian power iteration), softmax — all from scratch |
-| Runtime | `graphagents/runtime.py` | Three routers (**softmax**, **UCB1 optimism**, **Thompson sampling**); **community-diversified parallel fan-out** (real threads); **memory replay**; cost accounting; decision recording |
+| Runtime | `graphagents/runtime.py` | Four routers (**softmax**, **UCB1**, **Thompson sampling**, **contextual LinUCB**); **community-diversified parallel fan-out** (real threads); **memory replay**; cost accounting; decision recording |
+| Features | `graphagents/features.py` | Hashed n-gram vectorizer — turns a task's *text* into features so routing needs no human label |
+| Contextual | `graphagents/contextual.py` | LinUCB per-edge reward models; Sherman-Morrison updates, no matrix inversion on the hot path |
+| Off-policy | `graphagents/offpolicy.py` | IPS / SNIPS / doubly-robust estimators + effective sample size — score a router without running it |
+| Composite | `graphagents/composite.py` | `SubgraphAgent`: a whole graph usable as one agent (hierarchy) |
+| Stats | `graphagents/stats.py` | Bootstrap CIs, paired-difference tests, effect sizes |
 | Memory | `graphagents/memory.py` | `ExperienceStore` — records every run, serves best-known paths for replay |
 | Improvement | `graphagents/improvement.py` | The self-improvement loop: **EMA / advantage / true REINFORCE** credit assignment, **credit decay**, **adaptive step sizes**, cut-edge-safe pruning, optimistic rewiring, plasticity, entropy diagnostics |
 | Evolution | `graphagents/evolution.py` | Node-level optimization: mutate-and-select on agents, clone bottleneck agents |
@@ -137,6 +142,79 @@ That is the standard the rest of the table is held to.
   fractional evidence (`α += r`, `β += 1−r`). Routing samples the posteriors
   and takes the argmax, so exploration falls out of genuine uncertainty and
   concentrates automatically as evidence accumulates — no tuning knob at all.
+
+### Query-adaptive routing: the label goes away
+
+Every router above keys on `task.task_type` — a discrete label a human
+attaches. That is a hard ceiling: a task type the graph has never been given
+cannot be routed, only guessed at.
+
+`strategy="contextual"` removes the label from the loop. Each edge fits a
+**LinUCB** model (Li et al. 2010) over the task's *text* features and routes by
+`θ·x + α·√(xᵀA⁻¹x)` — predicted reward plus a confidence radius that shrinks
+in directions the edge has evidence for. `A⁻¹` is maintained by
+Sherman-Morrison rank-1 updates, so nothing is ever inverted on the hot path
+(unit-tested against a brute-force Gauss-Jordan inverse).
+
+The payoff is generalization, measured on task types held out of training
+entirely (`python -m examples.generalization`, 10 seeds):
+
+```
+router              held-out reward     specialist chosen
+ucb            0.440 [0.440, 0.440]                  33%   <- chance
+thompson       0.493 [0.434, 0.553]                  42%
+contextual     0.702 [0.667, 0.737]                  72%
+
+contextual - ucb       0.262 [0.227, 0.297]  (significant, paired by seed)
+contextual - thompson  0.209 [0.148, 0.268]  (significant, paired by seed)
+```
+
+33% is exactly chance among three specialists — which is the honest
+description of what a task-type router can do with a label it has never seen.
+
+This is bag-of-words similarity, not semantic understanding: a task worded
+entirely unlike anything seen before will not generalize, and a test asserts
+that boundary. Swap in real embeddings by passing any callable returning a
+sparse feature dict.
+
+### Off-policy evaluation: score a router you have not run
+
+Changing routers costs real model calls. But the softmax router already
+records the probability it assigned to every choice, and that propensity is
+exactly what is needed to estimate a *different* policy's value from logs you
+already have — **IPS**, **SNIPS**, and **doubly-robust** estimators, plus
+effective sample size as the "should I trust this?" diagnostic.
+
+`python -m examples.offpolicy_demo` validates the estimators rather than
+trusting them: log under an exploratory policy, estimate a greedy one, then
+actually run the greedy one and compare.
+
+```
+logging policy actual value   0.587 [0.571, 0.600]
+target policy TRUE value      0.868 [0.833, 0.892]
+
+estimator                estimate      mean abs error
+IPS          0.829 [0.779, 0.875]             0.0460
+SNIPS        0.823 [0.781, 0.848]             0.0457
+DR           0.825 [0.788, 0.849]             0.0431
+
+effective sample size 108 of 240 logged decisions
+```
+
+The estimators land within ~0.045 of the truth while the logs themselves
+averaged 0.587 — they bridged the gap rather than echoing the data. Validity
+needs **support**: a fully greedy logging policy teaches you nothing about
+alternatives, which is a concrete argument for keeping exploration on in
+production.
+
+### Hierarchy: a graph as an agent
+
+`SubgraphAgent` wraps an entire `AgentGraph` behind the ordinary
+`handle(task, history)` interface, so a trained team drops into a parent graph
+as a single node and the parent learns when to route to *the team* without
+knowing its internals. A flat graph of 40 agents is close to unlearnable —
+every edge needs its own evidence — while 6 teams of 6 keeps the number of
+decisions tractable at each level, and each level learns from its own reward.
 
 ### Credit assignment
 
@@ -252,7 +330,9 @@ python -m examples.benchmark        # 5 policies x 8 seeds, mean ± std
 python -m examples.drift            # self-healing when the world changes
 python -m examples.tournament_demo  # PBT over the loop's hyperparameters
 python -m examples.lab              # learning matrix + graph-intelligence audit
-python -m unittest discover -s tests   # 59 tests, all stdlib
+python -m examples.generalization   # routing tasks nobody labelled
+python -m examples.offpolicy_demo   # estimate a router you never ran
+python -m unittest discover -s tests   # 87 tests, all stdlib
 ```
 
 The demo also writes `learned_graph.json` (warm-startable via
@@ -350,7 +430,10 @@ backend, so plugging in another LLM provider (or a tool-using agent) is one clas
 - ~~Cost-aware routing (quality per dollar)~~ ✅ v0.3 (`cost_penalized`)
 - ~~Population tournaments over graphs~~ ✅ v0.3 (`Tournament`, PBT-lite with state inheritance)
 - ~~Multi-seed statistical benchmark + CI~~ ✅ v0.3
+- ~~Thompson-sampling router~~ ✅ v0.4 (`strategy="thompson"`)
+- ~~Query-adaptive routing (G-Designer proper)~~ ✅ v0.5 (`strategy="contextual"`, LinUCB on task text)
+- ~~Hierarchical graphs: a subgraph as a single node~~ ✅ v0.5 (`SubgraphAgent`)
+- ~~Off-policy evaluation of routing policies~~ ✅ v0.5 (IPS/SNIPS/DR, validated)
 - LLM-driven prompt evolution (rewrite underperformers' system prompts with a critic)
-- Query-adaptive topologies (G-Designer proper): condition routing on task embeddings
-- Thompson-sampling router (posterior over edge quality instead of UCB bonus)
-- Hierarchical graphs: a subgraph as a single node (teams of teams)
+- Real embeddings behind the feature interface (the vectorizer is pluggable)
+- Per-decision credit for off-policy evaluation beyond the first hop

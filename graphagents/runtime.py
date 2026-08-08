@@ -14,6 +14,10 @@ Routing strategies:
   over its success rate per task type; routing samples from the posteriors
   and takes the argmax. Exploration falls out of posterior uncertainty and
   concentrates automatically as evidence accumulates.
+- "contextual": LinUCB — each edge fits a linear reward model over the
+  *task's features* (its text), so routing generalizes to tasks whose
+  label the graph has never seen. The only router here that reads the
+  task itself rather than a human-supplied task_type.
 
 Execution upgrades beyond plain chain routing:
 
@@ -96,6 +100,9 @@ class GraphRuntime:
         strategy: str = "softmax",
         temperature: float = 0.25,
         ucb_c: float = 0.4,
+        context_alpha: float = 0.3,
+        context_dimensions: int = 32,
+        context_use_task_type: bool = True,
         pagerank_bias: float = 0.5,
         fanout: int = 1,
         parallel: bool = False,
@@ -105,15 +112,19 @@ class GraphRuntime:
         replay_min_reward: float = 0.75,
         seed: int | None = None,
     ):
-        if strategy not in ("softmax", "ucb", "thompson"):
+        if strategy not in ("softmax", "ucb", "thompson", "contextual"):
             raise ValueError(
-                f"unknown strategy {strategy!r}: use 'softmax', 'ucb', or 'thompson'"
+                f"unknown strategy {strategy!r}: use 'softmax', 'ucb', "
+                "'thompson', or 'contextual'"
             )
         self.graph = graph
         self.max_hops = max_hops
         self.strategy = strategy
         self.temperature = temperature
         self.ucb_c = ucb_c
+        self.context_alpha = context_alpha
+        self.context_dimensions = context_dimensions
+        self.context_use_task_type = context_use_task_type
         self.pagerank_bias = pagerank_bias
         self.fanout = max(1, fanout)
         self.parallel = parallel
@@ -130,6 +141,22 @@ class GraphRuntime:
         if not entries:
             raise RuntimeError("graph has no entry agent (set is_entry=True on one)")
         return self.rng.choice(entries).name
+
+    def task_features(self, task: Task) -> dict[int, float]:
+        """Feature vector for contextual routing (cached per task object)."""
+        from .features import task_features
+
+        cached = task.metadata.get("_features")
+        if cached is not None and task.metadata.get("_features_dim") == self.context_dimensions:
+            return cached
+        vector = task_features(
+            task,
+            dimensions=self.context_dimensions,
+            use_task_type=self.context_use_task_type,
+        )
+        task.metadata["_features"] = vector
+        task.metadata["_features_dim"] = self.context_dimensions
+        return vector
 
     def _base_score(self, src: str, dst: str, task: Task, pr: dict[str, float]) -> float:
         return self.graph.edges[(src, dst)].weight_for(task.task_type) * (
@@ -149,6 +176,11 @@ class GraphRuntime:
                 if self.strategy == "thompson":
                     alpha, beta = stats.posterior_for(task.task_type)
                     score = self.rng.betavariate(alpha, beta) * (
+                        1.0 + self.pagerank_bias * pr.get(dst, 0.0)
+                    )
+                elif self.strategy == "contextual":
+                    model = stats.contextual_model(self.context_dimensions)
+                    score = model.score(self.task_features(task), self.context_alpha) * (
                         1.0 + self.pagerank_bias * pr.get(dst, 0.0)
                     )
                 else:
@@ -212,7 +244,7 @@ class GraphRuntime:
         taken: set[int] = set()
         chosen: list[tuple[str, str]] = []
 
-        if self.strategy in ("ucb", "thompson"):
+        if self.strategy in ("ucb", "thompson", "contextual"):
             options.sort(key=lambda o: -o[0])
             while options and len(chosen) < k:
                 pool = (

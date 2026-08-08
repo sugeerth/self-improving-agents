@@ -18,6 +18,18 @@ from .memory import ExperienceStore
 from .evolution import AgentEvolver
 from .persistence import save_state, load_state, graph_state, apply_state
 from .rewards import cost_penalized, length_penalized
+from .features import task_features, hash_features
+from .contextual import LinUCBModel
+from .composite import SubgraphAgent
+from .offpolicy import (
+    DecisionLog,
+    doubly_robust,
+    effective_sample_size,
+    ips,
+    snips,
+    softmax_policy,
+)
+from .stats import bootstrap_mean, paired_difference, Interval
 from .tournament import Tournament, TournamentResult
 from .viz import render_html
 
@@ -39,9 +51,22 @@ __all__ = [
     "apply_state",
     "cost_penalized",
     "length_penalized",
+    "task_features",
+    "hash_features",
+    "LinUCBModel",
+    "SubgraphAgent",
+    "DecisionLog",
+    "ips",
+    "snips",
+    "doubly_robust",
+    "softmax_policy",
+    "effective_sample_size",
+    "bootstrap_mean",
+    "paired_difference",
+    "Interval",
     "Tournament",
     "TournamentResult",
     "render_html",
 ]
 
-__version__ = "0.3.0"
+__version__ = "0.5.0"

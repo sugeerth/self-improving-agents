@@ -33,17 +33,20 @@ def graph_state(graph: AgentGraph) -> dict:
             entry["mock_default_skill"] = agent.backend.default_skill
         agents.append(entry)
 
-    edges = [
-        {
+    edges = []
+    for (src, dst), stats in graph.edges.items():
+        entry = {
             "src": src,
             "dst": dst,
             "weight": stats.weight,
             "by_type": dict(stats.by_type),
             "visits": stats.visits,
             "total_reward": stats.total_reward,
+            "posterior": {k: list(v) for k, v in stats.posterior.items()},
         }
-        for (src, dst), stats in graph.edges.items()
-    ]
+        if stats.model is not None:
+            entry["model"] = stats.model.to_dict()
+        edges.append(entry)
     return {"version": STATE_VERSION, "agents": agents, "edges": edges}
 
 
@@ -70,12 +73,18 @@ def apply_state(graph: AgentGraph, state: dict) -> int:
         src, dst = edge["src"], edge["dst"]
         if src not in graph.agents or dst not in graph.agents:
             continue
-        graph.edges[(src, dst)] = EdgeStats(
+        stats = EdgeStats(
             weight=edge["weight"],
             by_type=dict(edge["by_type"]),
             visits=edge["visits"],
             total_reward=edge["total_reward"],
+            posterior={k: list(v) for k, v in edge.get("posterior", {}).items()},
         )
+        if "model" in edge:
+            from .contextual import LinUCBModel
+
+            stats.model = LinUCBModel.from_dict(edge["model"])
+        graph.edges[(src, dst)] = stats
         applied += 1
     return applied
 

@@ -28,3 +28,7 @@ jobs:
         run: python -m examples.tournament_demo
       - name: Learning lab (matrix + graph-intelligence audit)
         run: python -m examples.lab
+      - name: Generalization to unseen task types
+        run: python -m examples.generalization
+      - name: Off-policy evaluation validated against ground truth
+        run: python -m examples.offpolicy_demo
