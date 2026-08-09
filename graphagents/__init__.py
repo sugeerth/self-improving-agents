@@ -21,6 +21,15 @@ from .rewards import cost_penalized, length_penalized
 from .features import task_features, hash_features
 from .contextual import LinUCBModel
 from .composite import SubgraphAgent
+from .harness import (
+    Budget,
+    HarnessEvent,
+    Tool,
+    ToolCallingBackend,
+    Usage,
+    make_tool,
+    trim_history,
+)
 from .offpolicy import (
     DecisionLog,
     doubly_robust,
@@ -55,6 +64,13 @@ __all__ = [
     "hash_features",
     "LinUCBModel",
     "SubgraphAgent",
+    "ToolCallingBackend",
+    "Tool",
+    "make_tool",
+    "Budget",
+    "Usage",
+    "HarnessEvent",
+    "trim_history",
     "DecisionLog",
     "ips",
     "snips",

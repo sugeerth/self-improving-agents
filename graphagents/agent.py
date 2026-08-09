@@ -50,9 +50,36 @@ class Agent:
         self.backend: Backend = backend or MockBackend()
         self.is_entry = is_entry
         self.is_terminal = is_terminal
+        self._adopt_backend()
+
+    def _adopt_backend(self) -> None:
+        """Let a rich backend know who it is speaking for."""
+        if hasattr(self.backend, "agent_name"):
+            self.backend.agent_name = self.name
+        if getattr(self.backend, "system_prompt", "sentinel") is None:
+            self.backend.system_prompt = self.system_prompt
 
     def handle(self, task: Task, history: list[Message]) -> Message:
-        """Process a task given the message history so far and emit a message."""
+        """Process a task given the message history so far and emit a message.
+
+        Two backend shapes are supported. A simple one implements
+        `complete(...) -> str`. A rich one (see `harness.ToolCallingBackend`)
+        implements `handle(...) -> Message`, so it can attach metadata the
+        rest of the system reads — notably `failed`, which turns an agent
+        that errored into low reward rather than a crashed run.
+        """
+        self._adopt_backend()
+        if hasattr(self.backend, "handle"):
+            message = self.backend.handle(task, history)
+            if message.sender != self.name:
+                message = Message(
+                    sender=self.name,
+                    content=message.content,
+                    task_type=message.task_type,
+                    metadata=message.metadata,
+                )
+            return message
+
         content = self.backend.complete(
             system_prompt=self.system_prompt,
             task=task,
