@@ -44,7 +44,9 @@ structural search; PageRank/centrality/community detection are the observability
 | Layer | Module | What it does |
 |---|---|---|
 | Agents | `graphagents/agent.py` | `Agent` = name + role + system prompt + pluggable backend |
-| Backends | `graphagents/backends.py` | `MockBackend` (deterministic, no API key; mutate/revert/clone, per-call cost) and `AnthropicBackend` (real Claude calls) |
+| Backends | `graphagents/backends.py` | `MockBackend` (deterministic, no API key; mutate/revert/clone, per-call cost) and `AnthropicBackend` (single-shot Claude calls) |
+| **Harness** | `graphagents/harness.py` | `ToolCallingBackend`: the real tool-use loop, failure containment, token/dollar accounting, budgets, context trimming, structured events |
+| Testing | `graphagents/testing.py` | Scripted Messages-API transport — exercise the whole harness offline, no API key |
 | Graph | `graphagents/graph.py` | Weighted directed graph; per-task-type learnable edge weights; analytics |
 | Algorithms | `graphagents/algorithms.py` | PageRank, label-propagation communities, Brandes betweenness, **reachability/cut-edge detection**, **algebraic connectivity** (Laplacian power iteration), softmax — all from scratch |
 | Runtime | `graphagents/runtime.py` | Four routers (**softmax**, **UCB1**, **Thompson sampling**, **contextual LinUCB**); **community-diversified parallel fan-out** (real threads); **memory replay**; cost accounting; decision recording |
@@ -83,6 +85,67 @@ After each run, an evaluator scores the final output in `[0, 1]`, and:
 6. **Evolve** — the `AgentEvolver` mutates the worst-performing agent's backend
    (kept only if its attributed reward improves, else reverted) and clones the
    agent with the highest *betweenness*, i.e. the real structural chokepoint.
+
+## The execution harness
+
+The routing layer decides *which* agent runs. The harness is what then has to
+survive contact with a real model — and it is where a framework that demos
+well usually stops working.
+
+`ToolCallingBackend` runs the actual Messages API tool loop: the model asks
+for a tool, the tool runs, the result goes back, and it repeats until there is
+an answer. Parallel tool calls come back in a **single** user message (splitting
+them across turns trains the model out of calling tools in parallel), and every
+`tool_use` gets a matching `tool_result`.
+
+```python
+from graphagents import Agent, ToolCallingBackend, make_tool
+
+calculator = make_tool(
+    "calculate", "Evaluate an arithmetic expression.",
+    lambda p: str(eval(p["expression"])),
+    expression={"type": "string"},
+)
+agent = Agent("analyst", "numerical analyst")
+agent.backend = ToolCallingBackend(tools=[calculator], model="claude-opus-5")
+```
+
+**Failure is just low reward.** A raising tool, an API outage, a refusal, or a
+budget overrun never escapes `handle()` — it returns a `Message` flagged
+`failed`. That one decision means the graph layer needs *no* failure-handling
+code: a broken agent simply scores badly, and the learning loop routes around
+it. In `examples/harness_demo.py`, with one agent's API hard-down:
+
+```
+60 runs; the broken agent was chosen 1 time(s), last at epoch 3
+per-epoch selections of the broken agent: [0, 0, 0, 1, 0, 0, 0, 0, 0, 0]
+learned weight -> healthy_agent: 1.00
+learned weight -> broken_agent:  0.02
+```
+
+UCB probed the failing agent, was burned once, and never went back. Outage
+handling falls out of ordinary learning rather than a separate retry policy.
+
+The harness also covers the parts that bite in production:
+
+| Concern | What it does |
+|---|---|
+| **Accounting** | Tokens and dollars from `response.usage` × a per-model price table — so `cost_penalized` optimizes real spend, not a hand-set constant. Cache reads bill at 0.1×, writes at 1.25× |
+| **Budgets** | Hard ceilings on cost / tokens / tool calls, checked **before** each request — discovering an overrun afterwards means you already paid for it |
+| **Context** | History trimmed to a character budget, keeping the framing and the recent state, so a long run doesn't grow its prompt until it 400s |
+| **Stop reasons** | `tool_use`, `pause_turn` (resumed), `max_tokens` (flagged), and `refusal` — checked *before* reading `content`, which is empty on a refusal |
+| **Observability** | Every request, tool call, result, and error emits a structured `HarnessEvent` |
+
+Testing it needs no API key: the client is injected, and
+`graphagents/testing.py` provides a transport with the real wire shape, so all
+of the above is exercised end to end offline. `examples/harness_demo.py` runs
+that way by default and takes `--live` to run the identical code path against
+Claude.
+
+> Scope note: the harness is verified against that scripted transport, not
+> against the live API — this environment had no API key. The request shapes
+> follow the Messages API and the SDK is a real dependency, but a live smoke
+> test is still worth running before trusting it in production.
 
 ## The graph intelligence, and why each piece is there
 
@@ -332,7 +395,8 @@ python -m examples.tournament_demo  # PBT over the loop's hyperparameters
 python -m examples.lab              # learning matrix + graph-intelligence audit
 python -m examples.generalization   # routing tasks nobody labelled
 python -m examples.offpolicy_demo   # estimate a router you never ran
-python -m unittest discover -s tests   # 87 tests, all stdlib
+python -m examples.harness_demo     # tool use, failure containment, budgets
+python -m unittest discover -s tests   # 118 tests, all stdlib
 ```
 
 The demo also writes `learned_graph.json` (warm-startable via

@@ -32,3 +32,5 @@ jobs:
         run: python -m examples.generalization
       - name: Off-policy evaluation validated against ground truth
         run: python -m examples.offpolicy_demo
+      - name: Harness (tool loop, failure containment, budgets)
+        run: python -m examples.harness_demo
