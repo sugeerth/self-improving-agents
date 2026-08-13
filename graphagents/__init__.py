@@ -7,6 +7,9 @@ prunes weak ones, and rewires the topology over time.
 
 Inspired by GPTSwarm ("Language Agents as Optimizable Graphs", ICML 2024),
 AgentPrune, and G-Designer — reduced to a minimal, dependency-free core.
+
+If you have prompts rather than a graph, start at `graphagents.prompts`:
+`PromptRouter` makes the unit a prompt and keeps the graph underneath.
 """
 
 from .agent import Agent, Message, Task
@@ -29,6 +32,22 @@ from .harness import (
     Usage,
     make_tool,
     trim_history,
+)
+from .prompts import (
+    MissingVariables,
+    PromptRouter,
+    PromptSet,
+    PromptVariant,
+    RunResult,
+    VariantStats,
+)
+from .adapters import (
+    CallableAdapter,
+    FileAdapter,
+    HTTPAdapter,
+    PromptStudioAdapter,
+    StudioSync,
+    prompt_set_from_records,
 )
 from .offpolicy import (
     DecisionLog,
@@ -71,6 +90,21 @@ __all__ = [
     "Usage",
     "HarnessEvent",
     "trim_history",
+    "PromptSet",
+    "PromptVariant",
+    "PromptRouter",
+    "RunResult",
+    "VariantStats",
+    "MissingVariables",
+    "PromptStudioAdapter",
+    "FileAdapter",
+    "HTTPAdapter",
+    "CallableAdapter",
+    "StudioSync",
+    "prompt_set_from_records",
+    "PromptService",
+    "ServiceError",
+    "serve",
     "DecisionLog",
     "ips",
     "snips",
@@ -85,4 +119,27 @@ __all__ = [
     "render_html",
 ]
 
-__version__ = "0.5.0"
+
+# `graphagents.service` is imported lazily so that `python -m
+# graphagents.service` does not execute the module twice (once via the
+# package import, once via runpy), and so importing the library does not
+# drag in http.server for callers who only want the graph.
+_LAZY = {"PromptService": "service", "ServiceError": "service", "serve": "service"}
+
+
+def __getattr__(name: str):
+    module = _LAZY.get(name)
+    if module is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    from importlib import import_module
+
+    value = getattr(import_module(f".{module}", __name__), name)
+    globals()[name] = value
+    return value
+
+
+def __dir__() -> list[str]:
+    return sorted(__all__)
+
+
+__version__ = "0.6.0"

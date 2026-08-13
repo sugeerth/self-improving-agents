@@ -283,6 +283,25 @@ class GraphRuntime:
             chosen.append((src, dst))
         return chosen
 
+    def choose(
+        self,
+        task: Task,
+        frontier: list[str] | None = None,
+        visited: set[str] | None = None,
+        k: int = 1,
+    ) -> list[tuple[str, str]]:
+        """Make routing decisions and execute nothing.
+
+        The policy on its own, for callers that want the graph to decide
+        but intend to do the work themselves — see
+        `prompts.PromptRouter(execute=False)`, which turns this into a
+        decision service for an external prompt platform.
+        """
+        start = list(frontier) if frontier else [self._pick_entry(task)]
+        seen = set(visited) if visited is not None else set(start)
+        pr = self.graph.pagerank(task.task_type) if self.pagerank_bias else {}
+        return self._sample_expansion(start, task, seen, k, pr)
+
     # ---- execution -----------------------------------------------------
 
     def _run_frontier(self, trace: RunTrace, frontier: list[str]) -> None:
