@@ -25,7 +25,7 @@ from graphagents.prompts import (
     PromptSet,
     PromptVariant,
 )
-from graphagents.service import PromptService, ServiceError, serve
+from graphagents.service import PromptService, ServiceError, dashboard_html, serve
 from graphagents.testing import FakeClient, text_response
 
 
@@ -511,6 +511,42 @@ class HTTPTests(unittest.TestCase):
     def test_unknown_route_is_404(self):
         status, _ = self.call("GET", "/v1/nope")
         self.assertEqual(status, 404)
+
+    def test_root_serves_the_console(self):
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}/",
+            headers={"authorization": "Bearer secret"}, method="GET",
+        )
+        with urllib.request.urlopen(request, timeout=10) as response:
+            self.assertEqual(response.status, 200)
+            self.assertTrue(response.headers["content-type"].startswith("text/html"))
+            page = response.read().decode()
+        self.assertIn("Prompt Router Console", page)
+        self.assertIn("/v1/feedback", page)
+
+
+class DashboardTests(unittest.TestCase):
+    def test_the_shell_wraps_the_artifact_body_exactly_once(self):
+        page = dashboard_html()
+        for tag in ("<!doctype html>", "<head>", "</head>", "<body>", "</body>"):
+            self.assertEqual(page.lower().count(tag), 1, tag)
+
+    def test_styles_land_in_the_head_and_markup_in_the_body(self):
+        head, _, body = dashboard_html().partition("<body>")
+        # The token block must be in the head, or the page renders unstyled.
+        self.assertIn("--s1:", head)
+        self.assertIn("<title>", head)
+        self.assertIn('class="wrap"', body)
+        self.assertNotIn('class="wrap"', head)
+
+    def test_both_themes_are_defined(self):
+        page = dashboard_html()
+        # Every token needs a bare :root definition plus both dark scopes,
+        # or the un-stamped "system" viewer gets one theme's text on the
+        # other theme's ground.
+        self.assertIn("@media (prefers-color-scheme: dark)", page)
+        self.assertIn(':root:not([data-theme="light"])', page)
+        self.assertIn(':root[data-theme="dark"]', page)
 
 
 # ---------------------------------------------------------------------------
