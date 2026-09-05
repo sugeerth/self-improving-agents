@@ -152,6 +152,31 @@ optional bearer-token auth. `PromptService` holds all the logic with no HTTP in
 it, so you can mount it inside Flask/FastAPI/Lambda by calling the methods
 directly — `serve()` is a thin `http.server` shim over the same object.
 
+### The console
+
+`GET /` serves an operator console for whatever the router has learned — no build
+step, no dependencies, one HTML file.
+
+![The prompt router console](docs/console.png)
+
+The layout follows what the thing actually does. The **verdict** is the one lifted
+element on the page, because refusing to call a winner is the whole argument: it
+reads *"too early to call"* — with the overlapping intervals quoted — until the
+evidence separates. The **policy graph** on the left is not an illustration; edge
+thickness is the learned weight, so you are looking at the routing decision
+itself. **Variants** are intervals rather than point estimates, and the **traffic
+chart** shows the share moving during the run.
+
+The console runs in two modes from the same file. Served by
+`graphagents.service`, it polls the real router and its buttons make real
+`route`/`feedback` calls — the burst button and the prompt editor stand down,
+since a synthetic reward would be fabricated data and the prompts belong to your
+studio. Opened standalone, it falls back to an in-page simulation of the same
+UCB + EMA + bootstrap arithmetic, so you can click through the whole argument —
+including editing a prompt and watching its history reset — with nothing running:
+
+> **[Open the console](https://claude.ai/code/artifact/79f4c91a-7c63-4882-a764-5e30fa430957)** — live, no install.
+
 ## Why a graph layer?
 
 Most popular agent frameworks — [LangChain/LangGraph](https://www.langchain.com/resources/ai-agent-frameworks) (~123k ⭐),

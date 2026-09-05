@@ -249,6 +249,33 @@ ROUTES: list[tuple[str, str, Callable[[PromptService, list[str], dict], dict]]] 
 ]
 
 
+DASHBOARD = Path(__file__).with_name("dashboard.html")
+
+
+HEAD_BODY_SPLIT = "<!-- ==== body ==== -->"
+
+
+def dashboard_html() -> str:
+    """The console page, wrapped in the document shell it needs on its own.
+
+    `dashboard.html` is written to be publishable as a standalone artifact,
+    where the host supplies `<html>`, `<head>` and `<body>`. Served from
+    here there is no host, so this splits the file at its marker and adds
+    the shell around it.
+    """
+    content = DASHBOARD.read_text()
+    head, marker, body = content.partition(HEAD_BODY_SPLIT)
+    if not marker:                       # marker removed: serve it as-is
+        head, body = "", content
+    return (
+        '<!doctype html>\n<html lang="en">\n<head>\n'
+        '<meta charset="utf-8">\n'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        "<style>body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>\n"
+        f"{head}</head>\n<body>\n{body}\n</body>\n</html>\n"
+    )
+
+
 def _match(method: str, path: str) -> tuple[Callable, list[str]] | None:
     parts = [p for p in path.split("/") if p]
     for route_method, pattern, handler in ROUTES:
@@ -276,11 +303,22 @@ def make_handler(service: PromptService, api_key: str | None = None, quiet: bool
 
         def _send(self, status: int, payload: dict) -> None:
             body = json.dumps(payload).encode()
+            self._raw(status, body, "application/json")
+
+        def _raw(self, status: int, body: bytes, content_type: str) -> None:
             self.send_response(status)
-            self.send_header("content-type", "application/json")
+            self.send_header("content-type", content_type)
             self.send_header("content-length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+
+        def _serve_dashboard(self) -> None:
+            try:
+                page = dashboard_html().encode()
+            except OSError as exc:
+                self._send(500, {"error": f"dashboard unavailable: {exc}"})
+                return
+            self._raw(200, page, "text/html; charset=utf-8")
 
         def _authorized(self) -> bool:
             if api_key is None:
@@ -293,6 +331,9 @@ def make_handler(service: PromptService, api_key: str | None = None, quiet: bool
                 self._send(401, {"error": "unauthorized"})
                 return
             path = self.path.split("?", 1)[0]
+            if method == "GET" and path in ("/", "/index.html"):
+                self._serve_dashboard()
+                return
             match = _match(method, path)
             if match is None:
                 self._send(404, {"error": f"no route for {method} {path}"})
@@ -379,7 +420,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"registered {registered['name']}: {registered['variants']}")
 
     server = serve(service, args.host, args.port, args.api_key, quiet=False)
-    print(f"listening on http://{args.host}:{args.port}  "
+    print(f"console  http://{args.host}:{args.port}/")
+    print(f"api      http://{args.host}:{args.port}/v1/  "
           f"(strategy={args.strategy}, execute={args.execute})")
     try:
         server.serve_forever()
