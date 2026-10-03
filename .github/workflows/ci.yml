@@ -34,3 +34,5 @@ jobs:
         run: python -m examples.offpolicy_demo
       - name: Harness (tool loop, failure containment, budgets)
         run: python -m examples.harness_demo
+      - name: Prompt API (routing, studio sync, HTTP service)
+        run: python -m examples.prompt_studio

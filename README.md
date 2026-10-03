@@ -21,6 +21,162 @@ on outcomes. Zero dependencies for the core — the whole thing is stdlib Python
               └─────────────────────────────┘
 ```
 
+## Start here: the prompt API
+
+Most people don't have a graph. They have **one prompt and three other versions
+of it they are arguing about**. `graphagents.prompts` is that API — the unit is
+a prompt, and the graph does the learning underneath:
+
+```python
+from graphagents import PromptRouter, PromptSet, PromptVariant
+
+router = PromptRouter(PromptSet("summarize", [
+    PromptVariant("terse",    "Summarize in one sentence: {text}"),
+    PromptVariant("bullets",  "Summarize as bullet points: {text}"),
+    PromptVariant("detailed", "Summarize with key points and context: {text}"),
+]), execute=False)
+
+decision = router.route({"text": article})   # picks a variant, renders it
+...                                          # you run decision.prompt
+router.feedback(decision.run_id, 0.9)        # tell it how that went
+router.stats()                               # who's winning, with error bars
+```
+
+`execute=False` makes it a **decision service**: it names the variant and hands
+you the rendered prompt, your platform executes it and owns the API key, and you
+report the outcome. Pass a client and use `router.run(...)` if you'd rather it
+execute too.
+
+It is an A/B test that never has to end, and it differs from one in three ways
+that matter (all measured in `python -m examples.prompt_studio`):
+
+**1. Traffic follows the winner while the test runs.** Over 400 calls to four
+variants, a fixed even split sends 300 calls to a worse prompt. This sent 61:
+
+```
+variant      uses            mean reward
+bullets       339   0.808 [0.796, 0.820]
+detailed       39   0.643 [0.601, 0.686]
+terse          17   0.516 [0.473, 0.559]
+headline        5   0.308 [0.244, 0.359]
+```
+
+**2. The winner can be conditional.** When one prompt wins on code questions and
+another on prose, an A/B test reports "no significant difference" and picks one.
+Contextual routing (LinUCB over the *input variables*) sends each call to the one
+that wins on it, and beats **both** fixed choices — 600 calls, identical traffic
+and identical noise draws:
+
+```
+policy                  mean reward
+contextual router             0.888
+always prose                  0.589
+random                        0.580
+always code                   0.567
+
+Routing beats the best fixed prompt by +51%.
+6/6 held-out inputs routed to the prompt that is actually better.
+leader(): None
+```
+
+That last line is the point. `leader()` returns `None` because neither prompt
+wins overall — an A/B test that named one would be reporting an artifact. It also
+returns `None` while the top two confidence intervals overlap, and while *any*
+variant is untried, because an untried prompt could be the best one.
+
+**3. Editing a prompt doesn't corrupt the results.** Learned performance is keyed
+to a fingerprint of what actually reaches the model — template, system prompt,
+model, tools. Edit a prompt in your studio and that variant starts over; the
+untouched ones keep their history:
+
+```
+someone edited a prompt; re-pulled:
+  {'added': [], 'removed': [], 'edited': ['bullets'], 'kept': ['terse']}
+    terse      uses=  11  mean=0.498
+    bullets    uses=   0  mean=0.000
+```
+
+Its 289 observations were measured on text that no longer exists. Carrying them
+forward would credit the new prompt with a result nobody ever observed — which
+is the quiet way prompt dashboards start lying.
+
+### Plugging into a prompt studio
+
+"Prompt studio" is a category, not a product — PromptLayer, PromptHub, Portkey,
+Bedrock Prompt Management, Langfuse, a Git repo of YAML. They agree on two
+operations, which is the whole adapter contract:
+
+```python
+fetch(name)            -> PromptSet          # the prompt and its variants
+publish(name, payload) -> None               # here is how they performed
+```
+
+Three adapters ship: `FileAdapter` (a directory of JSON — every studio can
+export JSON, so this needs no integration at all), `HTTPAdapter` (a generic REST
+endpoint, stdlib `urllib`), and `CallableAdapter` (wrap two functions if your
+studio has an SDK). `prompt_set_from_records` maps a vendor's JSON by naming
+their keys, so a new studio is usually a few keyword arguments rather than a new
+class. `StudioSync` is the loop on top — pull, route, publish, and re-pull safely
+after someone edits a prompt.
+
+```python
+from graphagents import FileAdapter, StudioSync
+
+sync = StudioSync(FileAdapter("./prompts"), "summarize", state_path="./state.json")
+result = sync.ensure().route({"text": article})
+sync.ensure().feedback(result.run_id, 0.9)
+sync.publish()          # learned stats land next to the prompts
+sync.refresh()          # re-pull after an edit; reports added/removed/edited/kept
+```
+
+### Over HTTP
+
+Your studio is probably not a Python process. `graphagents.service` puts the same
+thing behind JSON, stdlib only:
+
+```bash
+python -m graphagents.service --prompt-set summarize.json --state-dir ./state
+```
+
+```
+POST /v1/prompt_sets/summarize/route   {"variables": {"text": "..."}}
+  -> {"run_id": "...", "variant_id": "bullets", "prompt": "Summarize as..."}
+
+POST /v1/feedback   {"run_id": "...", "reward": 0.9}
+  -> {"ok": true}
+```
+
+Two calls. Also `POST /v1/prompt_sets` (register), `/best` (recommendation for an
+input), `GET .../stats`, `GET .../export`, `POST /v1/save`, `GET /healthz`, with
+optional bearer-token auth. `PromptService` holds all the logic with no HTTP in
+it, so you can mount it inside Flask/FastAPI/Lambda by calling the methods
+directly — `serve()` is a thin `http.server` shim over the same object.
+
+### The console
+
+`GET /` serves an operator console for whatever the router has learned — no build
+step, no dependencies, one HTML file.
+
+![The prompt router console](docs/console.png)
+
+The layout follows what the thing actually does. The **verdict** is the one lifted
+element on the page, because refusing to call a winner is the whole argument: it
+reads *"too early to call"* — with the overlapping intervals quoted — until the
+evidence separates. The **policy graph** on the left is not an illustration; edge
+thickness is the learned weight, so you are looking at the routing decision
+itself. **Variants** are intervals rather than point estimates, and the **traffic
+chart** shows the share moving during the run.
+
+The console runs in two modes from the same file. Served by
+`graphagents.service`, it polls the real router and its buttons make real
+`route`/`feedback` calls — the burst button and the prompt editor stand down,
+since a synthetic reward would be fabricated data and the prompts belong to your
+studio. Opened standalone, it falls back to an in-page simulation of the same
+UCB + EMA + bootstrap arithmetic, so you can click through the whole argument —
+including editing a prompt and watching its history reset — with nothing running:
+
+> **[Open the console](https://claude.ai/code/artifact/79f4c91a-7c63-4882-a764-5e30fa430957)** — live, no install.
+
 ## Why a graph layer?
 
 Most popular agent frameworks — [LangChain/LangGraph](https://www.langchain.com/resources/ai-agent-frameworks) (~123k ⭐),
@@ -396,7 +552,8 @@ python -m examples.lab              # learning matrix + graph-intelligence audit
 python -m examples.generalization   # routing tasks nobody labelled
 python -m examples.offpolicy_demo   # estimate a router you never ran
 python -m examples.harness_demo     # tool use, failure containment, budgets
-python -m unittest discover -s tests   # 118 tests, all stdlib
+python -m examples.prompt_studio    # the prompt API, studio sync, HTTP service
+python -m unittest discover -s tests   # 171 tests, all stdlib
 ```
 
 The demo also writes `learned_graph.json` (warm-startable via
@@ -498,6 +655,8 @@ backend, so plugging in another LLM provider (or a tool-using agent) is one clas
 - ~~Query-adaptive routing (G-Designer proper)~~ ✅ v0.5 (`strategy="contextual"`, LinUCB on task text)
 - ~~Hierarchical graphs: a subgraph as a single node~~ ✅ v0.5 (`SubgraphAgent`)
 - ~~Off-policy evaluation of routing policies~~ ✅ v0.5 (IPS/SNIPS/DR, validated)
+- ~~A prompt-first API: the unit is a prompt, not a hand-built graph~~ ✅ v0.6 (`PromptRouter`)
+- ~~Prompt-studio integration + an HTTP API~~ ✅ v0.6 (`adapters`, `service`)
 - LLM-driven prompt evolution (rewrite underperformers' system prompts with a critic)
 - Real embeddings behind the feature interface (the vectorizer is pluggable)
 - Per-decision credit for off-policy evaluation beyond the first hop

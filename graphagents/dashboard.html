@@ -1,0 +1,1163 @@
+<title>Prompt Router Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Source+Sans+3:wght@400;600&display=swap">
+
+<style>
+/* ---- tokens: complete light palette on bare :root ---------------------- */
+:root {
+  color-scheme: light;
+
+  --ground:      #F4F6F9;
+  --surface:     #FFFFFF;
+  --surface-sunk:#EDF0F5;
+  --ink:         #12161F;
+  --ink-2:       #3D4759;
+  --muted:       #59637A;
+  --line:        #DDE2EB;
+  --line-strong: #C3CBD8;
+
+  --accent:      #B4700A;   /* signal amber — UI chrome only */
+  --accent-ink:  #8A5607;
+  --accent-wash: #FBF3E3;
+
+  --good:        #128A6E;
+  --hold:        #8A6D1F;
+  --hold-wash:   #FAF4E1;
+
+  /* categorical series — validated, adjacent pairlist, both modes */
+  --s1: #1F6FEB;
+  --s2: #B4700A;
+  --s3: #128A6E;
+  --s4: #9A4DD9;
+
+  --shadow: 0 1px 2px rgb(18 22 31 / .05), 0 8px 24px -12px rgb(18 22 31 / .18);
+
+  --display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --body: "Source Sans 3", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --ground:      #0E1117;
+    --surface:     #161B24;
+    --surface-sunk:#11151D;
+    --ink:         #E9EDF4;
+    --ink-2:       #B7C0D0;
+    --muted:       #8A94A8;
+    --line:        #232A36;
+    --line-strong: #333C4C;
+    --accent:      #F0A81E;
+    --accent-ink:  #F5BC4E;
+    --accent-wash: #2A2113;
+    --good:        #1FA98A;
+    --hold:        #C9A23C;
+    --hold-wash:   #241F12;
+    --s1: #4C8DF6;
+    --s2: #C4830A;
+    --s3: #1FA98A;
+    --s4: #A96BE8;
+    --shadow: 0 1px 2px rgb(0 0 0 / .4), 0 8px 24px -12px rgb(0 0 0 / .7);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ground:      #0E1117;
+  --surface:     #161B24;
+  --surface-sunk:#11151D;
+  --ink:         #E9EDF4;
+  --ink-2:       #B7C0D0;
+  --muted:       #8A94A8;
+  --line:        #232A36;
+  --line-strong: #333C4C;
+  --accent:      #F0A81E;
+  --accent-ink:  #F5BC4E;
+  --accent-wash: #2A2113;
+  --good:        #1FA98A;
+  --hold:        #C9A23C;
+  --hold-wash:   #241F12;
+  --s1: #4C8DF6;
+  --s2: #C4830A;
+  --s3: #1FA98A;
+  --s4: #A96BE8;
+  --shadow: 0 1px 2px rgb(0 0 0 / .4), 0 8px 24px -12px rgb(0 0 0 / .7);
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--body);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+.wrap { max-width: 1240px; margin: 0 auto; padding: 28px 24px 64px; }
+
+/* ---- header ------------------------------------------------------------ */
+.masthead {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: 20px; flex-wrap: wrap;
+  padding-bottom: 16px; border-bottom: 1px solid var(--line);
+}
+.brand { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+h1 {
+  font-family: var(--display); font-weight: 700; font-size: 25px;
+  letter-spacing: -.015em; margin: 0; text-wrap: balance;
+}
+.brand .sub {
+  font-family: var(--mono); font-size: 12px; color: var(--muted);
+  letter-spacing: .02em;
+}
+.mode {
+  display: inline-flex; align-items: center; gap: 7px;
+  font-family: var(--mono); font-size: 11px; font-weight: 500;
+  letter-spacing: .08em; text-transform: uppercase;
+  padding: 5px 10px; border-radius: 3px;
+  border: 1px solid var(--line-strong); color: var(--ink-2);
+  background: var(--surface);
+}
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.mode.live .dot { background: var(--good); }
+.mode.sim .dot { background: var(--accent); }
+
+/* ---- verdict: the one lifted object ------------------------------------ */
+.verdict {
+  margin-top: 22px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--hold);
+  border-radius: 4px;
+  box-shadow: var(--shadow);
+  padding: 20px 24px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  gap: 20px 28px; align-items: center;
+}
+.verdict[data-state="called"] { border-left-color: var(--good); }
+.verdict-label {
+  font-family: var(--mono); font-size: 11px; letter-spacing: .1em;
+  text-transform: uppercase; color: var(--muted); margin-bottom: 6px;
+}
+.verdict-headline {
+  font-family: var(--display); font-weight: 600; font-size: 27px;
+  letter-spacing: -.02em; margin: 0 0 6px; text-wrap: balance;
+  color: var(--hold);
+}
+.verdict[data-state="called"] .verdict-headline { color: var(--good); }
+.verdict-why { color: var(--ink-2); margin: 0; max-width: 62ch; }
+.verdict-why code {
+  font-family: var(--mono); font-size: .86em;
+  background: var(--surface-sunk); padding: 1px 5px; border-radius: 3px;
+}
+.counters { display: flex; gap: 26px; }
+.counter { text-align: right; }
+.counter .n {
+  font-family: var(--mono); font-weight: 700; font-size: 22px;
+  font-variant-numeric: tabular-nums; display: block; line-height: 1.2;
+}
+.counter .k {
+  font-family: var(--mono); font-size: 10px; letter-spacing: .09em;
+  text-transform: uppercase; color: var(--muted);
+}
+
+/* ---- layout ------------------------------------------------------------ */
+.grid {
+  margin-top: 22px;
+  display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: 22px;
+  align-items: start;
+}
+@media (max-width: 940px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+
+.col { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+
+section { min-width: 0; }
+.head {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: 12px; margin-bottom: 12px; flex-wrap: wrap;
+}
+h2 {
+  font-family: var(--display); font-weight: 600; font-size: 13px;
+  letter-spacing: .1em; text-transform: uppercase; margin: 0; color: var(--ink-2);
+}
+.note { font-size: 13px; color: var(--muted); margin: 0; max-width: 66ch; }
+.panel {
+  background: var(--surface); border: 1px solid var(--line);
+  border-radius: 4px; padding: 16px;
+}
+
+/* ---- policy graph ------------------------------------------------------ */
+#policy { display: block; width: 100%; height: auto; }
+
+/* ---- variant table ----------------------------------------------------- */
+.variants { display: flex; flex-direction: column; }
+.variant {
+  display: grid;
+  grid-template-columns: 10px minmax(88px, 128px) minmax(0, 1fr) 62px 92px;
+  align-items: center; gap: 12px;
+  padding: 11px 4px; border-bottom: 1px solid var(--line);
+}
+.variant:first-child { border-top: 1px solid var(--line); }
+.swatch { width: 10px; height: 10px; border-radius: 2px; }
+.vname {
+  font-family: var(--mono); font-weight: 500; font-size: 13px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.vname .fp {
+  display: block; font-size: 10px; color: var(--muted); font-weight: 400;
+}
+.vuses, .vmean {
+  font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums;
+  text-align: right; color: var(--ink-2);
+}
+.vmean { color: var(--ink); font-weight: 500; }
+.vreset {
+  font-family: var(--mono); font-size: 10px; letter-spacing: .07em;
+  text-transform: uppercase; color: var(--hold);
+}
+.ci { position: relative; height: 22px; }
+
+/* ---- charts ------------------------------------------------------------ */
+.chart { display: block; width: 100%; height: auto; }
+.legend {
+  display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px;
+  font-family: var(--mono); font-size: 11px; color: var(--ink-2);
+}
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+
+/* ---- console ----------------------------------------------------------- */
+.controls { display: flex; flex-wrap: wrap; gap: 8px; }
+button {
+  font-family: var(--body); font-size: 13px; font-weight: 600;
+  color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line-strong); border-radius: 3px;
+  padding: 7px 13px; cursor: pointer;
+  transition: background .12s ease, border-color .12s ease;
+}
+button:hover { background: var(--surface-sunk); border-color: var(--muted); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button.primary {
+  background: var(--accent); border-color: var(--accent); color: #FFF8EC;
+}
+button.primary:hover { background: var(--accent-ink); border-color: var(--accent-ink); }
+button.ghost { border-style: dashed; color: var(--ink-2); font-weight: 400; }
+button[disabled] { opacity: .45; cursor: not-allowed; }
+
+.io {
+  font-family: var(--mono); font-size: 12px; line-height: 1.65;
+  background: var(--surface-sunk); border: 1px solid var(--line);
+  border-radius: 3px; padding: 12px 14px; margin-top: 12px;
+  /* pre-wrap, not pre: a long rendered prompt in a narrow column should
+     wrap where it can be read, not clip at the edge. */
+  white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-2);
+}
+.io b { color: var(--ink); font-weight: 500; }
+.io .verb { color: var(--accent-ink); font-weight: 700; }
+
+.vars { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.vars label {
+  display: block; font-family: var(--mono); font-size: 10px;
+  letter-spacing: .08em; text-transform: uppercase; color: var(--muted);
+  margin-bottom: 4px;
+}
+.vars input {
+  width: 100%; font-family: var(--mono); font-size: 12px;
+  color: var(--ink); background: var(--surface-sunk);
+  border: 1px solid var(--line-strong); border-radius: 3px; padding: 7px 9px;
+}
+.vars input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.rate { display: flex; align-items: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.rate .lbl {
+  font-family: var(--mono); font-size: 11px; letter-spacing: .07em;
+  text-transform: uppercase; color: var(--muted);
+}
+
+.tape {
+  margin-top: 12px; display: flex; gap: 3px; flex-wrap: wrap;
+  min-height: 16px;
+}
+.tick { width: 5px; height: 16px; border-radius: 1px; opacity: .85; }
+
+/* ---- edit-a-prompt ----------------------------------------------------- */
+.prompts { display: flex; flex-direction: column; gap: 8px; }
+.prompt-row {
+  display: grid; grid-template-columns: 10px minmax(0, 1fr) auto;
+  gap: 12px; align-items: center;
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: 3px;
+  background: var(--surface);
+}
+.prompt-row.edited { border-color: var(--hold); background: var(--hold-wash); }
+.tpl {
+  font-family: var(--mono); font-size: 12px; color: var(--ink-2);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tpl b { color: var(--ink); font-weight: 500; }
+
+footer {
+  margin-top: 34px; padding-top: 18px; border-top: 1px solid var(--line);
+  color: var(--muted); font-size: 13px;
+}
+footer code {
+  font-family: var(--mono); font-size: .88em; color: var(--ink-2);
+  background: var(--surface-sunk); padding: 1px 5px; border-radius: 3px;
+}
+footer a { color: var(--accent-ink); }
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+</style>
+<!-- ==== body ==== -->
+<div class="wrap">
+
+  <header class="masthead">
+    <div class="brand">
+      <h1>Prompt Router Console</h1>
+      <span class="sub">graphagents · prompt_set <b id="setname">summarize</b></span>
+    </div>
+    <span class="mode sim" id="mode"><span class="dot"></span><span id="modetext">simulated traffic</span></span>
+  </header>
+
+  <!-- The thesis: this thing refuses to name a winner on noise. -->
+  <div class="verdict" id="verdict" data-state="hold">
+    <div>
+      <div class="verdict-label">Current verdict</div>
+      <p class="verdict-headline" id="headline">Too early to call</p>
+      <p class="verdict-why" id="why">Waiting for the first routed calls.</p>
+    </div>
+    <div class="counters">
+      <div class="counter"><span class="n" id="c-calls">0</span><span class="k">calls</span></div>
+      <div class="counter"><span class="n" id="c-share">—</span><span class="k">to leader</span></div>
+      <div class="counter"><span class="n" id="c-pending">0</span><span class="k">unscored</span></div>
+    </div>
+  </div>
+
+  <div class="grid">
+
+    <!-- ---------------- left: the policy and the wire ------------------- -->
+    <div class="col">
+
+      <section>
+        <div class="head">
+          <h2>The policy</h2>
+          <span class="sub" style="font-family:var(--mono);font-size:11px;color:var(--muted)">edge weight</span>
+        </div>
+        <div class="panel">
+          <svg id="policy" viewBox="0 0 360 232" role="img"
+               aria-labelledby="policy-title"></svg>
+        </div>
+        <p class="note" style="margin-top:10px">
+          Not a diagram of the system — this <em>is</em> the system. Each edge carries a
+          learned weight, and routing is a draw over those weights. Feedback moves them.
+        </p>
+      </section>
+
+      <section>
+        <div class="head"><h2>Live console</h2></div>
+        <div class="panel">
+          <div class="vars" id="vars" hidden></div>
+          <div class="controls">
+            <button class="primary" id="one">Route one call</button>
+            <button id="fifty">Send 50</button>
+            <button class="ghost" id="reset">Reset</button>
+          </div>
+          <div class="io" id="io">Press <b>Route one call</b> to make a routing decision.</div>
+          <div class="rate" id="rate" hidden>
+            <span class="lbl">How did that go?</span>
+            <button data-r="1">Good</button>
+            <button data-r="0.5">Mixed</button>
+            <button data-r="0">Bad</button>
+          </div>
+          <div class="tape" id="tape" aria-hidden="true"></div>
+        </div>
+      </section>
+
+      <section>
+        <div class="head">
+          <h2 id="prompts-title">Edit a prompt</h2>
+          <span style="font-family:var(--mono);font-size:11px;color:var(--muted)">fingerprint</span>
+        </div>
+        <div class="prompts" id="prompts"></div>
+        <p class="note" style="margin-top:12px" id="prompts-note">
+          Rewrite one and watch its history go to zero. Results are keyed to a fingerprint of
+          what actually reaches the model — template, system prompt, model, tools — so an edit
+          can't inherit the old text's win rate. The other variants keep theirs.
+        </p>
+      </section>
+
+    </div>
+
+    <!-- ---------------- right: the evidence ----------------------------- -->
+    <div class="col">
+
+      <section>
+        <div class="head">
+          <h2>Variants</h2>
+          <span style="font-family:var(--mono);font-size:11px;color:var(--muted)">
+            mean reward, 95% bootstrap interval
+          </span>
+        </div>
+        <div class="variants" id="variants"></div>
+        <p class="note" style="margin-top:12px">
+          Bars are confidence intervals, not point estimates. A winner is only declared
+          once the top interval clears the runner-up's — and never while a variant is untried.
+        </p>
+      </section>
+
+      <section>
+        <div class="head">
+          <h2>Where the traffic went</h2>
+          <span style="font-family:var(--mono);font-size:11px;color:var(--muted)">
+            share of calls, cumulative
+          </span>
+        </div>
+        <div class="panel">
+          <svg id="traffic" class="chart" viewBox="0 0 720 226" role="img"
+               aria-labelledby="traffic-title"></svg>
+          <div class="legend" id="traffic-legend"></div>
+        </div>
+        <p class="note" style="margin-top:10px" id="waste">
+          A fixed even split would keep sending a quarter of production to every
+          losing prompt for the whole run.
+        </p>
+      </section>
+
+    </div>
+  </div>
+
+  <footer>
+    Two calls do all the work:
+    <code>POST /v1/prompt_sets/{name}/route</code> names a variant and hands back the
+    rendered prompt; <code>POST /v1/feedback</code> reports how it went. Your platform
+    still executes the prompt and keeps its own API key. Served by
+    <code>python -m graphagents.service</code>.
+  </footer>
+</div>
+
+<script>
+"use strict";
+
+/* =======================================================================
+   Model
+   The simulator runs the same arithmetic as graphagents: UCB1 scoring over
+   per-edge visit counts, an EMA weight update, and a percentile bootstrap
+   for the intervals. When this page is served by graphagents.service it
+   talks to the real router instead and this stands down.
+   ======================================================================= */
+
+const SERIES = ["--s1", "--s2", "--s3", "--s4"];
+const UCB_C = 0.4, LEARNING_RATE = 0.3, RESAMPLES = 500;
+
+const SEED_PROMPTS = [
+  { id: "terse",    template: "Summarize in one sentence: {text}",             quality: 0.46 },
+  { id: "bullets",  template: "Summarize as bullet points: {text}",            quality: 0.83 },
+  { id: "detailed", template: "Summarize with key points and context: {text}", quality: 0.64 },
+  { id: "headline", template: "Write a headline for: {text}",                  quality: 0.31 },
+];
+
+const DOCS = [
+  "the Q3 incident review", "a 40-page vendor contract", "last week's support tickets",
+  "the migration postmortem", "a customer research readout", "the on-call handover notes",
+];
+
+let rng = mulberry(0x5eed);
+function mulberry(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function gauss(mean, sd) {
+  const u = Math.max(rng(), 1e-9), v = rng();
+  return mean + sd * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+}
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+
+function fingerprint(text) {
+  let h1 = 0x811c9dc5, h2 = 0x01000193;
+  for (let i = 0; i < text.length; i++) {
+    h1 = Math.imul(h1 ^ text.charCodeAt(i), 16777619) >>> 0;
+    h2 = Math.imul(h2 + text.charCodeAt(i) + i, 2654435761) >>> 0;
+  }
+  return (h1.toString(16) + h2.toString(16)).slice(0, 16).padStart(16, "0");
+}
+
+const state = {
+  live: false,
+  setName: "summarize",
+  calls: 0,
+  history: [],           // cumulative share snapshots
+  tape: [],              // recent picks, for the tick strip
+  pendingRun: null,
+  variants: SEED_PROMPTS.map((p, i) => ({
+    id: p.id,
+    template: p.template,
+    quality: p.quality,
+    color: SERIES[i],
+    weight: 0.5,         // EdgeStats starts at the neutral prior
+    visits: 0,
+    rewards: [],
+    edited: false,
+    fp: fingerprint(p.template),
+    _ci: null, _ciAt: -1,
+  })),
+};
+
+function totalVisits() {
+  return state.variants.reduce((n, v) => n + v.visits, 0);
+}
+
+/* UCB1: weight + c * sqrt(ln(N) / n). An untried edge looks attractive
+   until it has been tried, which is exactly why nothing stays unexplored. */
+function pick() {
+  const total = totalVisits();
+  let best = null, bestScore = -Infinity;
+  for (const v of state.variants) {
+    const score = v.weight + UCB_C * Math.sqrt(Math.log(total + Math.E) / (v.visits + 1));
+    if (score > bestScore) { bestScore = score; best = v; }
+  }
+  return best;
+}
+
+function reinforce(v, reward) {
+  v.visits += 1;
+  v.weight = (1 - LEARNING_RATE) * v.weight + LEARNING_RATE * reward;
+  v.rewards.push(reward);
+  state.calls += 1;
+  state.tape.push(v.id);
+  if (state.tape.length > 72) state.tape.shift();
+  if (state.calls % 5 === 0 || state.calls < 12) snapshot();
+}
+
+function snapshot() {
+  const total = Math.max(1, totalVisits());
+  state.history.push(state.variants.map((v) => v.visits / total));
+  if (state.history.length > 160) state.history.shift();
+}
+
+/* Percentile bootstrap, cached — recomputing 500 resamples on every
+   repaint would burn the frame budget for a number that has not moved. */
+function interval(v) {
+  if (v._ciAt === v.rewards.length) return v._ci;
+  const n = v.rewards.length;
+  if (n === 0) { v._ci = null; v._ciAt = 0; return null; }
+  const mean = v.rewards.reduce((a, b) => a + b, 0) / n;
+  if (n === 1) { v._ci = { mean, low: mean, high: mean }; v._ciAt = 1; return v._ci; }
+  const boot = new Float64Array(RESAMPLES);
+  for (let r = 0; r < RESAMPLES; r++) {
+    let sum = 0;
+    for (let i = 0; i < n; i++) sum += v.rewards[(Math.random() * n) | 0];
+    boot[r] = sum / n;
+  }
+  boot.sort();
+  v._ci = { mean, low: boot[Math.floor(0.025 * RESAMPLES)], high: boot[Math.floor(0.975 * RESAMPLES)] };
+  v._ciAt = n;
+  return v._ci;
+}
+
+function ranked() {
+  return [...state.variants].sort((a, b) => {
+    const A = interval(a), B = interval(b);
+    return (B ? B.mean : 0) - (A ? A.mean : 0);
+  });
+}
+
+/* leader() — the honest one. None while any variant is untried, and none
+   while the top two intervals overlap. */
+function leader() {
+  const rows = ranked();
+  if (rows.some((v) => v.rewards.length === 0)) return { winner: null, reason: "untried" };
+  if (rows.length < 2) return { winner: rows[0], reason: "only" };
+  const a = interval(rows[0]), b = interval(rows[1]);
+  if (a.low > b.high) return { winner: rows[0], reason: "separated" };
+  return { winner: null, reason: "overlap", top: rows[0], next: rows[1] };
+}
+
+/* =======================================================================
+   Actions
+   ======================================================================= */
+
+/* --- live: the console drives the real API, not the simulator --------- */
+
+function liveVariables() {
+  const out = {};
+  document.querySelectorAll("#vars input").forEach((i) => { out[i.name] = i.value; });
+  return out;
+}
+
+async function liveRoute() {
+  const set = state.setName;
+  const res = await fetch(`/v1/prompt_sets/${set}/route`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ variables: liveVariables() }),
+  });
+  const body = await res.json();
+  if (!res.ok) {
+    el("io").innerHTML = `<span class="verb">→ ${res.status}</span> ${escapeHtml(body.error || "")}`;
+    return;
+  }
+  state.pendingRun = { runId: body.run_id, id: body.variant_id };
+  el("io").innerHTML =
+    `<span class="verb">POST</span> /v1/prompt_sets/${set}/route\n` +
+    `  ${escapeHtml(JSON.stringify({ variables: liveVariables() }))}\n\n` +
+    `<span class="verb">→</span> {"run_id": "<b>${body.run_id.slice(0, 12)}</b>",\n` +
+    `   "variant_id": "<b>${body.variant_id}</b>",\n` +
+    `   "prompt": ${escapeHtml(JSON.stringify(body.prompt))}}`;
+  el("rate").hidden = false;
+  el("c-pending").textContent = "1";
+}
+
+async function liveScore(reward) {
+  if (!state.pendingRun) return;
+  const { runId, id } = state.pendingRun;
+  const res = await fetch("/v1/feedback", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ run_id: runId, reward }),
+  });
+  const body = await res.json();
+  state.pendingRun = null;
+  el("rate").hidden = true;
+  state.tape.push(id);
+  if (state.tape.length > 72) state.tape.shift();
+  el("io").innerHTML =
+    `<span class="verb">POST</span> /v1/feedback\n` +
+    `  {"run_id": "<b>${runId.slice(0, 12)}</b>", "reward": ${reward}}\n\n` +
+    `<span class="verb">→</span> ${escapeHtml(JSON.stringify(body))}\n\n` +
+    `The router has the reward. The panels refresh on the next poll.`;
+  await refreshLive();
+}
+
+/* --- simulator -------------------------------------------------------- */
+
+function routeOne(auto) {
+  const v = pick();
+  const doc = DOCS[(rng() * DOCS.length) | 0];
+  const prompt = v.template.replace("{text}", doc);
+  const runId = Array.from({ length: 8 }, () => "0123456789abcdef"[(rng() * 16) | 0]).join("");
+
+  if (auto) {
+    reinforce(v, clamp01(gauss(v.quality, 0.12)));
+    return v;
+  }
+  state.pendingRun = { v, runId };
+  el("io").innerHTML =
+    `<span class="verb">POST</span> /v1/prompt_sets/summarize/route\n` +
+    `  {"variables": {"text": ${JSON.stringify(doc)}}}\n\n` +
+    `<span class="verb">→</span> {"run_id": "<b>${runId}</b>",\n` +
+    `   "variant_id": "<b>${v.id}</b>",\n` +
+    `   "prompt": ${escapeHtml(JSON.stringify(prompt))}}`;
+  el("rate").hidden = false;
+  render();
+  return v;
+}
+
+function score(reward) {
+  if (!state.pendingRun) return;
+  const { v, runId } = state.pendingRun;
+  reinforce(v, reward);
+  state.pendingRun = null;
+  el("rate").hidden = true;
+  el("io").innerHTML =
+    `<span class="verb">POST</span> /v1/feedback\n` +
+    `  {"run_id": "<b>${runId}</b>", "reward": ${reward}}\n\n` +
+    `<span class="verb">→</span> {"ok": true}\n\n` +
+    `Edge <b>__dispatcher__ → ${v.id}</b> now weighs ` +
+    `<b>${v.weight.toFixed(3)}</b> after ${v.visits} call${v.visits === 1 ? "" : "s"}.`;
+  render();
+}
+
+function burst(n) {
+  for (let i = 0; i < n; i++) routeOne(true);
+  el("rate").hidden = true;
+  state.pendingRun = null;
+  el("io").innerHTML =
+    `<span class="verb">×${n}</span> route → feedback\n\n` +
+    `${state.calls} calls total. Traffic share is on the right; the console below\n` +
+    `is where a single decision looks like an API call.`;
+  render();
+}
+
+function editPrompt(v) {
+  const suffixes = [
+    "Keep it under 40 words.", "Lead with the decision, not the context.",
+    "At most five points.", "No preamble.",
+  ];
+  v.template = v.template.replace(/\s*(Keep it.*|Lead with.*|At most.*|No preamble\.)$/, "").trim()
+    + " " + suffixes[(rng() * suffixes.length) | 0];
+  v.fp = fingerprint(v.template);
+  // A different prompt is a different thing being measured.
+  v.rewards = []; v.visits = 0; v.weight = 0.5; v._ci = null; v._ciAt = -1;
+  v.edited = true;
+  state.history = []; snapshot();
+  render();
+}
+
+function reset() {
+  rng = mulberry(0x5eed);
+  state.calls = 0; state.history = []; state.tape = []; state.pendingRun = null;
+  state.variants.forEach((v, i) => {
+    v.template = SEED_PROMPTS[i].template;
+    v.fp = fingerprint(v.template);
+    v.weight = 0.5; v.visits = 0; v.rewards = []; v.edited = false;
+    v._ci = null; v._ciAt = -1;
+  });
+  el("rate").hidden = true;
+  el("io").textContent = "Press Route one call to make a routing decision.";
+  render();
+}
+
+/* =======================================================================
+   Render
+   ======================================================================= */
+
+const el = (id) => document.getElementById(id);
+const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+function escapeHtml(s) {
+  return s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+}
+const SVGNS = "http://www.w3.org/2000/svg";
+function svg(tag, attrs, parent) {
+  const node = document.createElementNS(SVGNS, tag);
+  for (const k in attrs) node.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(node);
+  return node;
+}
+
+function renderVerdict() {
+  const { winner, reason, top, next } = leader();
+  const box = el("verdict");
+  const total = Math.max(1, totalVisits());
+  el("c-calls").textContent = state.calls;
+  el("c-pending").textContent = state.pendingRun ? 1 : 0;
+
+  if (winner) {
+    box.dataset.state = "called";
+    el("headline").textContent = `${winner.id} wins`;
+    const ci = interval(winner), rc = interval(ranked()[1]);
+    el("why").innerHTML =
+      `Its interval <code>[${ci.low.toFixed(3)}, ${ci.high.toFixed(3)}]</code> clears the ` +
+      `runner-up's <code>[${rc.low.toFixed(3)}, ${rc.high.toFixed(3)}]</code>, over ` +
+      `${winner.rewards.length} scored calls. Traffic has already moved — that shift happened ` +
+      `during the test, not after it.`;
+    el("c-share").textContent = Math.round((winner.visits / total) * 100) + "%";
+  } else {
+    box.dataset.state = "hold";
+    el("headline").textContent = "Too early to call";
+    el("c-share").textContent = "—";
+    if (reason === "untried") {
+      const idle = ranked().filter((v) => v.rewards.length === 0).map((v) => v.id);
+      el("why").innerHTML = state.calls === 0
+        ? `No calls routed yet. Send some traffic and the graph starts learning.`
+        : `<code>${idle.join("</code>, <code>")}</code> ${idle.length === 1 ? "has" : "have"} ` +
+          `no observations. An untried prompt could be the best one, so there is a ` +
+          `front-runner here, not a winner.`;
+    } else {
+      const a = interval(top), b = interval(next);
+      el("why").innerHTML =
+        `<code>${top.id}</code> leads on the mean, but its interval ` +
+        `<code>[${a.low.toFixed(3)}, ${a.high.toFixed(3)}]</code> still overlaps ` +
+        `<code>${next.id}</code>'s <code>[${b.low.toFixed(3)}, ${b.high.toFixed(3)}]</code>. ` +
+        `Naming a winner now would be reporting noise.`;
+    }
+  }
+}
+
+function renderPolicy() {
+  const root = el("policy");
+  root.textContent = "";
+  const W = 360, hub = { x: 62, y: 116 };
+  const rows = state.variants;
+  const gap = 52, top = 116 - ((rows.length - 1) * gap) / 2;
+  const maxW = Math.max(...rows.map((v) => v.weight), 0.5);
+
+  svg("title", {}, root).textContent =
+    "Routing graph: a dispatcher node with one weighted edge to each prompt variant.";
+
+  rows.forEach((v, i) => {
+    const y = top + i * gap;
+    const width = 1.2 + (v.weight / maxW) * 9;
+    svg("path", {
+      d: `M ${hub.x + 26} ${hub.y} C 150 ${hub.y}, 150 ${y}, 214 ${y}`,
+      fill: "none", stroke: cssVar(v.color), "stroke-width": width.toFixed(2),
+      "stroke-linecap": "round", opacity: v.visits === 0 ? 0.28 : 0.85,
+    }, root);
+  });
+
+  svg("circle", { cx: hub.x, cy: hub.y, r: 26, fill: cssVar("--surface-sunk"),
+                  stroke: cssVar("--line-strong"), "stroke-width": 1 }, root);
+  const hubLabel = svg("text", { x: hub.x, y: hub.y + 4, "text-anchor": "middle",
+    fill: cssVar("--ink-2"), "font-family": "JetBrains Mono, monospace",
+    "font-size": 10, "font-weight": 500 }, root);
+  hubLabel.textContent = "route";
+
+  rows.forEach((v, i) => {
+    const y = top + i * gap;
+    svg("circle", { cx: 214, cy: y, r: 5, fill: cssVar(v.color) }, root);
+    const name = svg("text", { x: 228, y: y - 1, fill: cssVar("--ink"),
+      "font-family": "JetBrains Mono, monospace", "font-size": 11,
+      "font-weight": 500 }, root);
+    name.textContent = v.id;
+    const w = svg("text", { x: 228, y: y + 12, fill: cssVar("--muted"),
+      "font-family": "JetBrains Mono, monospace", "font-size": 10 }, root);
+    w.textContent = `w ${v.weight.toFixed(3)} · n ${v.visits}`;
+  });
+}
+
+function renderVariants() {
+  const host = el("variants");
+  host.textContent = "";
+  const rows = ranked();
+  for (const v of rows) {
+    const ci = interval(v);
+    const row = document.createElement("div");
+    row.className = "variant";
+
+    const sw = document.createElement("span");
+    sw.className = "swatch"; sw.style.background = cssVar(v.color);
+    row.appendChild(sw);
+
+    const name = document.createElement("div");
+    name.className = "vname";
+    name.innerHTML = `${v.id}<span class="fp">${v.fp.slice(0, 12)}</span>`;
+    row.appendChild(name);
+
+    const cell = document.createElement("div");
+    cell.className = "ci";
+    if (ci) {
+      const bar = document.createElementNS(SVGNS, "svg");
+      bar.setAttribute("viewBox", "0 0 200 22");
+      bar.setAttribute("width", "100%"); bar.setAttribute("height", "22");
+      bar.style.display = "block";
+      const x = (t) => 6 + t * 188;
+      svg("line", { x1: x(0), y1: 11, x2: x(1), y2: 11,
+        stroke: cssVar("--line"), "stroke-width": 1 }, bar);
+      svg("line", { x1: x(ci.low), y1: 11, x2: x(ci.high), y2: 11,
+        stroke: cssVar(v.color), "stroke-width": 2, "stroke-linecap": "round",
+        opacity: .45 }, bar);
+      svg("circle", { cx: x(ci.mean), cy: 11, r: 4.5, fill: cssVar(v.color),
+        stroke: cssVar("--surface"), "stroke-width": 2 }, bar);
+      cell.appendChild(bar);
+    } else {
+      cell.innerHTML = `<span class="vreset">no observations</span>`;
+    }
+    row.appendChild(cell);
+
+    const uses = document.createElement("div");
+    uses.className = "vuses"; uses.textContent = v.rewards.length;
+    row.appendChild(uses);
+
+    const mean = document.createElement("div");
+    mean.className = "vmean";
+    mean.textContent = ci ? ci.mean.toFixed(3) : "—";
+    row.appendChild(mean);
+
+    host.appendChild(row);
+  }
+}
+
+function renderTraffic() {
+  const root = el("traffic");
+  root.textContent = "";
+  const W = 720, H = 226, L = 42, R = 92, T = 14, B = 26;
+  const plotW = W - L - R, plotH = H - T - B;
+  const surface = cssVar("--surface");
+
+  svg("title", {}, root).textContent =
+    "Share of routed calls per prompt variant over the run.";
+
+  // grid + axis, recessive
+  [0, 0.25, 0.5, 0.75, 1].forEach((t) => {
+    const y = T + (1 - t) * plotH;
+    svg("line", { x1: L, y1: y, x2: L + plotW, y2: y,
+      stroke: cssVar("--line"), "stroke-width": 1 }, root);
+    const lab = svg("text", { x: L - 8, y: y + 3.5, "text-anchor": "end",
+      fill: cssVar("--muted"), "font-family": "JetBrains Mono, monospace",
+      "font-size": 10 }, root);
+    lab.textContent = Math.round(t * 100) + "%";
+  });
+
+  const h = state.history;
+  if (h.length < 2) {
+    const msg = svg("text", { x: L + plotW / 2, y: T + plotH / 2, "text-anchor": "middle",
+      fill: cssVar("--muted"), "font-family": "JetBrains Mono, monospace",
+      "font-size": 11 }, root);
+    msg.textContent = "route some calls to populate";
+    return;
+  }
+
+  const xAt = (i) => L + (i / (h.length - 1)) * plotW;
+  const order = state.variants;
+  const cum = h.map((row) => {
+    let acc = 0;
+    return row.map((s) => (acc += s));
+  });
+
+  order.forEach((v, k) => {
+    const upper = cum.map((row, i) => [xAt(i), T + (1 - row[k]) * plotH]);
+    const lowerVal = k === 0 ? h.map(() => 0) : cum.map((row) => row[k - 1]);
+    const lower = lowerVal.map((s, i) => [xAt(i), T + (1 - s) * plotH]).reverse();
+    const d = "M " + upper.map((p) => p.join(" ")).join(" L ") +
+              " L " + lower.map((p) => p.join(" ")).join(" L ") + " Z";
+    svg("path", { d, fill: cssVar(v.color), opacity: .92 }, root);
+    // 2px surface gap so adjacent fills never touch
+    svg("path", {
+      d: "M " + upper.map((p) => p.join(" ")).join(" L "),
+      fill: "none", stroke: surface, "stroke-width": 2,
+    }, root);
+  });
+
+  // direct labels at the right edge — identity is never colour alone
+  const last = cum[cum.length - 1];
+  order.forEach((v, k) => {
+    const share = h[h.length - 1][k];
+    if (share < 0.035) return;
+    const mid = T + (1 - (last[k] + (k === 0 ? 0 : last[k - 1])) / 2) * plotH;
+    const t = svg("text", { x: L + plotW + 10, y: mid + 3.5, fill: cssVar("--ink"),
+      "font-family": "JetBrains Mono, monospace", "font-size": 11,
+      "font-weight": 500 }, root);
+    t.textContent = `${v.id} ${Math.round(share * 100)}%`;
+  });
+
+  // In live mode the history only covers polls since this page opened —
+  // the router's own run started earlier — so say that rather than
+  // labelling the axis with a span the chart does not actually cover.
+  const xlab = svg("text", { x: L, y: H - 7, fill: cssVar("--muted"),
+    "font-family": "JetBrains Mono, monospace", "font-size": 10 }, root);
+  xlab.textContent = state.live ? "page opened" : "call 1";
+  const xlab2 = svg("text", { x: L + plotW, y: H - 7, "text-anchor": "end",
+    fill: cssVar("--muted"), "font-family": "JetBrains Mono, monospace",
+    "font-size": 10 }, root);
+  xlab2.textContent = state.live ? `now · ${state.calls} calls total` : `call ${state.calls}`;
+
+  // legend
+  const legend = el("traffic-legend");
+  legend.textContent = "";
+  order.forEach((v) => {
+    const s = document.createElement("span");
+    s.innerHTML = `<i style="background:${cssVar(v.color)}"></i>${v.id}`;
+    legend.appendChild(s);
+  });
+}
+
+function renderTape() {
+  const host = el("tape");
+  host.textContent = "";
+  for (const id of state.tape) {
+    const v = state.variants.find((x) => x.id === id);
+    const tick = document.createElement("span");
+    tick.className = "tick";
+    tick.style.background = cssVar(v.color);
+    host.appendChild(tick);
+  }
+}
+
+function renderPrompts() {
+  const host = el("prompts");
+  host.textContent = "";
+  if (state.live) {
+    el("prompts-title").textContent = "The prompts";
+    el("prompts-note").innerHTML =
+      "Results are keyed to a fingerprint of what actually reaches the model — template, " +
+      "system prompt, model, tools. Edit one in your studio and re-register it: that variant " +
+      "starts over, the others keep their history, and no edit inherits the old text's win rate.";
+  }
+  for (const v of state.variants) {
+    const row = document.createElement("div");
+    row.className = "prompt-row" + (v.edited ? " edited" : "");
+
+    const sw = document.createElement("span");
+    sw.className = "swatch"; sw.style.background = cssVar(v.color);
+    row.appendChild(sw);
+
+    const tpl = document.createElement("div");
+    tpl.className = "tpl";
+    tpl.innerHTML = `<b>${v.id}</b> · ${escapeHtml(v.template)}`;
+    tpl.title = v.template;
+    row.appendChild(tpl);
+
+    if (state.live) {
+      // The prompts belong to the studio. This console reports on them.
+      const fp = document.createElement("span");
+      fp.style.cssText =
+        "font-family:var(--mono);font-size:10px;color:var(--muted);letter-spacing:.04em";
+      fp.textContent = v.fp.slice(0, 12);
+      row.appendChild(fp);
+    } else {
+      const btn = document.createElement("button");
+      btn.textContent = v.edited ? "Edit again" : "Edit";
+      btn.addEventListener("click", () => editPrompt(v));
+      row.appendChild(btn);
+    }
+
+    host.appendChild(row);
+  }
+}
+
+function renderWaste() {
+  const rows = ranked();
+  const best = rows[0];
+  if (!state.calls || !best.rewards.length) return;
+  const toLosers = state.calls - best.visits;
+  const evenSplit = Math.round((state.calls * (state.variants.length - 1)) / state.variants.length);
+  el("waste").innerHTML =
+    `A fixed even split would have sent <b>${evenSplit}</b> of these ${state.calls} calls to a ` +
+    `worse prompt. This sent <b>${toLosers}</b> — and most of those bought the evidence ` +
+    `that made the others losers.`;
+}
+
+function render() {
+  renderVerdict();
+  renderPolicy();
+  renderVariants();
+  renderTraffic();
+  renderTape();
+  renderPrompts();
+  renderWaste();
+}
+
+/* =======================================================================
+   Live mode — when graphagents.service is serving this page
+   ======================================================================= */
+
+async function refreshLive() {
+  const set = state.setName;
+  const stats = await (await fetch(`/v1/prompt_sets/${set}/stats`)).json();
+  const exp = await (await fetch(`/v1/prompt_sets/${set}/export`)).json();
+  adoptLive(exp, stats);
+  render();
+}
+
+async function tryLive() {
+  let set;
+  try {
+    const res = await fetch("/v1/prompt_sets", { headers: { accept: "application/json" } });
+    if (!res.ok) return false;
+    set = ((await res.json()).prompt_sets || [])[0];
+    if (!set) return false;
+  } catch (_) {
+    return false;              // no server: the simulator stays in charge
+  }
+
+  state.live = true;
+  state.setName = set.name;
+  el("setname").textContent = set.name;
+  el("mode").className = "mode live";
+  el("modetext").textContent = "live · " + set.strategy;
+
+  // Everything on screen is simulated until this point. Clear it rather
+  // than relabelling it — a chart of made-up traffic under a "live" badge
+  // is the one thing this console must never show.
+  state.history = [];
+  state.tape = [];
+  state.calls = 0;
+
+  await refreshLive();
+  buildVariableInputs();
+
+  // A synthetic reward would be fabricated data, so the burst button and
+  // the prompt editor (which belongs in the studio, not here) stand down.
+  el("fifty").hidden = true;
+  el("reset").hidden = true;
+  el("io").innerHTML =
+    `Connected to <b>${escapeHtml(set.name)}</b> — strategy <b>${escapeHtml(set.strategy)}</b>.\n\n` +
+    `Fill in the variables and press <b>Route one call</b> to make a real\n` +
+    `routing decision, then rate it. Panels refresh every few seconds.`;
+
+  setInterval(() => { refreshLive().catch(() => {}); }, 4000);
+  return true;
+}
+
+function buildVariableInputs() {
+  const names = new Set();
+  for (const v of state.variants) {
+    for (const m of v.template.matchAll(/\{(\w+)\}/g)) names.add(m[1]);
+  }
+  const host = el("vars");
+  host.textContent = "";
+  for (const name of names) {
+    const wrap = document.createElement("div");
+    const label = document.createElement("label");
+    label.textContent = name; label.htmlFor = `var-${name}`;
+    const input = document.createElement("input");
+    input.id = `var-${name}`; input.name = name; input.type = "text";
+    input.value = DOCS[0];
+    wrap.append(label, input);
+    host.appendChild(wrap);
+  }
+  host.hidden = names.size === 0;
+}
+
+/* Map the real router's export onto the view model. Rewards are not sent
+   over the wire — only the interval and the count — so the view holds the
+   server's interval verbatim rather than re-deriving one it cannot see. */
+function adoptLive(exp, stats) {
+  const templates = Object.fromEntries(
+    exp.prompt_set.variants.map((v) => [v.id, v])
+  );
+  state.variants = stats.stats.map((s, i) => {
+    const src = templates[s.variant_id] || {};
+    const ci = s.confidence_interval || [0, 0];
+    const v = {
+      id: s.variant_id,
+      template: src.template || "",
+      quality: 0,
+      color: SERIES[i % SERIES.length],
+      weight: (exp.weights || {})[s.variant_id] ?? 0.5,
+      visits: s.uses,
+      rewards: new Array(s.uses).fill(s.mean_reward),
+      edited: false,
+      fp: (src.fingerprint || "").slice(0, 16),
+      _ci: s.uses ? { mean: s.mean_reward, low: ci[0], high: ci[1] } : null,
+      _ciAt: s.uses,
+    };
+    return v;
+  });
+  state.calls = state.variants.reduce((n, v) => n + v.visits, 0);
+  el("c-pending").textContent = stats.pending_feedback ?? 0;
+  snapshot();
+}
+
+/* =======================================================================
+   Boot
+   ======================================================================= */
+
+el("one").addEventListener("click", () => {
+  if (state.live) liveRoute().catch((e) => { el("io").textContent = String(e); });
+  else routeOne(false);
+});
+el("fifty").addEventListener("click", () => burst(50));
+el("reset").addEventListener("click", reset);
+el("rate").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-r]");
+  if (!b) return;
+  const reward = parseFloat(b.dataset.r);
+  if (state.live) liveScore(reward).catch((err) => { el("io").textContent = String(err); });
+  else score(reward);
+});
+
+// Open in a realistic working state: a run already under way, so the first
+// frame shows the thing doing its job rather than an empty console.
+for (let i = 0; i < 130; i++) routeOne(true);
+el("io").innerHTML =
+  `<span class="verb">×130</span> route → feedback  <i>(example traffic)</i>\n\n` +
+  `Press <b>Route one call</b> to step through a single decision, or\n` +
+  `<b>Edit</b> a prompt below and watch its history reset.`;
+render();
+
+tryLive();
+
+const themeWatcher = window.matchMedia("(prefers-color-scheme: dark)");
+themeWatcher.addEventListener("change", render);
+new MutationObserver(render).observe(document.documentElement, {
+  attributes: true, attributeFilter: ["data-theme"],
+});
+</script>
