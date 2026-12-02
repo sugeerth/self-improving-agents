@@ -1,0 +1,91 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  graph-agents:
+    name: graph-agents (unit tests + demos)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: graph-agents
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Demo runs end to end
+        run: python -m examples.demo
+      - name: Drift recovery
+        run: python -m examples.drift
+      - name: Benchmark (multi-seed)
+        run: python -m examples.benchmark
+      - name: Tournament
+        run: python -m examples.tournament_demo
+      - name: Learning lab (matrix + graph-intelligence audit)
+        run: python -m examples.lab
+      - name: Generalization to unseen task types
+        run: python -m examples.generalization
+      - name: Off-policy evaluation validated against ground truth
+        run: python -m examples.offpolicy_demo
+      - name: Harness (tool loop, failure containment, budgets)
+        run: python -m examples.harness_demo
+      - name: Prompt API (routing, studio sync, HTTP service)
+        run: python -m examples.prompt_studio
+
+  rule-evolution:
+    name: rule-evolution (pytest, stdlib only)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rule-evolution
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install pytest
+      - run: python -m pytest -q
+
+  training-loop:
+    name: training-loop (pytest, torch CPU)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: training-loop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install test deps (torch CPU for the arms-logic tests)
+        run: |
+          pip install numpy pytest tiktoken
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - name: Run tests
+        run: python -m pytest tests/ -q
+
+  rag-search:
+    name: rag-search (pytest, no model stack)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rag-search
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install pytest
+      - run: python -m pytest tests -q
