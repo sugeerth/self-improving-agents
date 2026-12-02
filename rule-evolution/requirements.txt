@@ -1,0 +1,3 @@
+# Core system uses the Python standard library only — no install required.
+# Optional: enables the Claude-backed Proposer/Critic (`--llm`).
+anthropic>=0.40.0 ; extra == "llm"
