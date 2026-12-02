@@ -1,0 +1,65 @@
+# Secrets
+.env
+.env.*
+!.env.example
+# ignore local Claude settings, but keep shared project skills tracked
+.claude/*
+!.claude/skills/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# Node
+node_modules/
+
+# OS
+.DS_Store
+
+# Model artifacts
+*.ckpt
+*.pt
+*.pth
+*.bin
+*.safetensors
+*.h5
+*.onnx
+*.gguf
+checkpoints/
+
+# Large files (>50MB) — excluded explicitly
+ckpt.pt
+
+# Harness artifacts (machine-specific tuning + local runs)
+runs/
+harness_profile.json
+bench_harness.json
+arms_report.json
+arms_report.html
+flywheel_report*.json
+prior_store.json
+
+# Experiment tracking / logs
+wandb/
+ray_results/
+.ipynb_checkpoints/
+*.log
+
+# Build output
+dist/
+build/
+.next/
+
+# model-onramp runtime state (manifests, history, events)
+.onramp/
+
+# agentskill generated artifacts
+trajectories.jsonl
+sft.jsonl
+agentskill_metrics.json
