@@ -52,7 +52,7 @@ never the one the search was steered by.
 | [`graph-agents/`](graph-agents/) | The routing between agents: agents are nodes in a weighted graph, and outcomes rewire the edges | Benchmarks, drift recovery, off-policy evaluation against ground truth | Standard library only |
 | [`rule-evolution/`](rule-evolution/) | Interpretable extraction rules (regexes), evolved by a team of agents | Held-out F1, never used to steer the search | Standard library only |
 | [`rag-search/`](rag-search/) | The configuration of a retrieval-augmented agent: retrieval depth, hybrid weighting, prompt style, reflection | Faithfulness and accuracy on multi-hop QA, against latency | PyTorch, Transformers, LangGraph |
-| [`evolve-rl/`](evolve-rl/) | Which kind of problem a reasoning policy practises next, chosen by a bandit curriculum | Held-out trace accuracy over 60 runs, 4 curricula × 3 rewards | PyTorch |
+| [`evolve-rl/`](evolve-rl/) ([results page](https://sugeerth.github.io/self-improving-agents/)) | Which kind of problem a reasoning policy practises next, chosen by a bandit curriculum | Held-out trace accuracy over 60 runs, 4 curricula × 3 rewards | PyTorch |
 | [`training-loop/`](training-loop/) | An LLM training run, driven by a Trainer, Evaluator, Judge and MetaJudge hierarchy with Hyperband scheduling | Training and evaluation metrics, on a live dashboard | PyTorch |
 
 Each folder is self-contained: its own README, dependencies and tests. Nothing is imported

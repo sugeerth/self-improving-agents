@@ -5,7 +5,7 @@ chains of modular arithmetic by reinforcement learning, while a curriculum decid
 problem it trains on next. Four curricula and three reward designs are compared under the same
 budget of practice attempts.
 
-The full write-up with charts is [`index.html`](index.html) (open it in a browser).
+The full write-up with charts is live at **https://sugeerth.github.io/self-improving-agents/** (source: [`index.html`](index.html)).
 
 ## Results
 
