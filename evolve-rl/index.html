@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>EvolveRL Results</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column of lab-notebook sections; the chart and tables may run wider than the prose. */
+:root {
+  --bg: #f7f8fa; --surface: #ffffff; --ink: #171a1f; --ink-2: #5b6370; --rule: #e3e6eb; --axis: #c2c7cf;
+  --accent: #2f4a6b; --accent-soft: #e8eef5;
+  --s-uniform: #257de0; --s-difficulty: #f47230; --s-progress: #00b894; --s-alignment: #f2a600;
+  --good: #006c10; --bad: #b3261e;
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d0f12; --surface: #171a1f; --ink: #eceef1; --ink-2: #9aa2ae; --rule: #2a2f37; --axis: #474d57;
+    --accent: #9db7d8; --accent-soft: #1f2a37;
+    --s-uniform: #338ced; --s-difficulty: #e76624; --s-progress: #00a888; --s-alignment: #d28e05;
+    --good: #53c556; --bad: #f2867f; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d0f12; --surface: #171a1f; --ink: #eceef1; --ink-2: #9aa2ae; --rule: #2a2f37; --axis: #474d57;
+  --accent: #9db7d8; --accent-soft: #1f2a37;
+  --s-uniform: #338ced; --s-difficulty: #e76624; --s-progress: #00a888; --s-alignment: #d28e05;
+  --good: #53c556; --bad: #f2867f; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.6 var(--body); }
+.page { max-width: 880px; margin: 0 auto; padding-block: 40px 72px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 44px; }
+section, header { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; margin: 0; line-height: 1.2; }
+h1 { font-size: clamp(1.9rem, 5vw, 2.7rem); font-weight: 600; letter-spacing: -0.01em; }
+h2 { font-size: 1.35rem; font-weight: 600; }
+h3 { font-size: 1rem; font-weight: 600; }
+p, ul, ol { margin: 0; max-width: 68ch; }
+ul, ol { padding-left: 1.2rem; display: flex; flex-direction: column; gap: 6px; }
+a { color: var(--accent); }
+code, pre, .num { font-family: var(--mono); font-size: 0.9em; }
+.num { font-variant-numeric: tabular-nums; }
+.eyebrow { font: 500 0.75rem/1 var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-2); }
+.lede { font-size: 1.1rem; color: var(--ink); }
+.muted { color: var(--ink-2); font-size: 0.92rem; }
+.facts { display: flex; flex-wrap: wrap; gap: 8px 28px; font: 0.85rem/1.4 var(--mono); color: var(--ink-2); }
+.facts b { color: var(--ink); font-weight: 500; }
+.findings { list-style: none; padding: 0; gap: 0; max-width: none; border-top: 1px solid var(--rule); }
+.findings li { display: grid; grid-template-columns: 7.5rem 1fr; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--rule); }
+.findings .big { font: 500 1.5rem/1.1 var(--mono); font-variant-numeric: tabular-nums; }
+.findings .big small { display: block; font-size: 0.7rem; color: var(--ink-2); margin-top: 4px; letter-spacing: 0.02em; }
+.findings p { max-width: 62ch; }
+.panel { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.row { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; justify-content: space-between; }
+.seg { display: inline-flex; border: 1px solid var(--axis); border-radius: 6px; overflow: hidden; }
+.seg button { font: 500 0.85rem/1 var(--body); padding: 9px 14px; border: 0; background: transparent; color: var(--ink-2); cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--axis); }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--ink); }
+.seg button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 0.85rem; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.legend i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+.chart { position: relative; min-width: 0; }
+.chart svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.chart text { font: 11px var(--mono); fill: var(--ink-2); }
+.tip { position: absolute; top: 8px; pointer-events: none; background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; padding: 8px 10px; font-size: 0.8rem; min-width: 150px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.12); }
+.tip div { display: flex; justify-content: space-between; gap: 14px; }
+.tip i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+.scroll { overflow-x: auto; min-width: 0; }
+table { border-collapse: collapse; width: 100%; font-size: 0.88rem; }
+th, td { text-align: right; padding: 8px 10px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+thead th { font: 500 0.72rem/1.3 var(--mono); letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink-2); }
+td .sd { color: var(--ink-2); }
+td .key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 8px; }
+.bars { display: flex; height: 14px; gap: 2px; min-width: 160px; }
+.bars span { border-radius: 2px; }
+.verifier { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 18px; }
+.steps { display: flex; flex-direction: column; gap: 10px; }
+.step { display: grid; grid-template-columns: 1fr 3.2rem; gap: 10px; align-items: center; font-size: 0.92rem; }
+.step input { width: 100%; font: 500 1.05rem var(--mono); text-align: center; padding: 7px 4px; border: 1px solid var(--axis); border-radius: 6px; background: var(--bg); color: var(--ink); }
+.marks { font: 0.78rem var(--mono); color: var(--ink-2); grid-column: 1 / -1; display: flex; gap: 14px; }
+.ok { color: var(--good); } .no { color: var(--bad); }
+.scores { display: flex; flex-direction: column; gap: 0; }
+.scores div { display: flex; justify-content: space-between; align-items: baseline; padding: 9px 0; border-bottom: 1px solid var(--rule); }
+.scores b { font: 500 1.3rem var(--mono); font-variant-numeric: tabular-nums; }
+pre { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 14px; overflow-x: auto; margin: 0; line-height: 1.5; }
+.loop { counter-reset: s; list-style: none; padding: 0; }
+.loop li { counter-increment: s; display: grid; grid-template-columns: 2rem 1fr; gap: 8px; }
+.loop li::before { content: counter(s); font: 500 0.85rem var(--mono); color: var(--ink-2); padding-top: 2px; }
+@media (max-width: 520px) { .findings li { grid-template-columns: 1fr; gap: 6px; } }
+@media (prefers-reduced-motion: no-preference) { .seg button { transition: background 0.15s; } }
+</style>
+</head>
+<body>
+<div class="page">
+
+<header>
+  <span class="eyebrow">EvolveRL · experiment report</span>
+  <h1>Does choosing what to practise next make a reasoning agent learn faster?</h1>
+  <p class="lede">A small policy learns chains of modular arithmetic by reinforcement learning. A curriculum decides which kind of problem it trains on next. Four curricula and three reward designs were compared under the same budget of practice attempts.</p>
+  <div class="facts" id="facts"></div>
+</header>
+
+<section>
+  <h2>What the runs show</h2>
+  <ul class="findings" id="findings"></ul>
+  <p class="muted">Accuracy is the share of held-out problems where every step of the answer is right. Figures are means over five random seeds; the tables below give the spread.</p>
+</section>
+
+<section>
+  <h2>Learning curves</h2>
+  <div class="panel">
+    <div class="row">
+      <div class="seg" role="group" aria-label="Reward design" id="reward-switch"></div>
+      <div class="legend" id="legend"></div>
+    </div>
+    <div class="chart" id="chart"></div>
+    <p class="muted" id="chart-note"></p>
+  </div>
+  <div class="scroll">
+    <table id="final-table"></table>
+  </div>
+  <p class="muted">Mean ± standard deviation across seeds for the selected reward. "Longer chains" are 6 and 8 steps, never seen in training.</p>
+</section>
+
+<section>
+  <h2>Where each curriculum spent its practice</h2>
+  <p>Share of training batches by chain length, for the selected reward. The difficulty-seeking curriculum is the one that stands apart: it keeps returning to the shortest problems.</p>
+  <div class="scroll">
+    <table id="length-table"></table>
+  </div>
+</section>
+
+<section>
+  <h2>Try the three rewards</h2>
+  <p>The same answer earns different credit depending on how steps are judged. Change the digits and watch the three scores.</p>
+  <div class="panel">
+    <p><b>Task.</b> Start at 7. Add 8, multiply by 3, subtract 4. Reduce modulo 10 after each step. The correct trace is <span class="num">5, 5, 1</span>.</p>
+    <div class="verifier">
+      <div class="steps" id="steps"></div>
+      <div class="scores">
+        <div><span>Sparse<br><span class="muted">all or nothing</span></span><b id="score-sparse"></b></div>
+        <div><span>Positional<br><span class="muted">step matches the true trace</span></span><b id="score-positional"></b></div>
+        <div><span>Local<br><span class="muted">step is right given your previous value</span></span><b id="score-local"></b></div>
+      </div>
+    </div>
+    <p class="muted">Try <span class="num">0, 0, 6</span>: wrong from the first step, yet the last two steps still earn local credit, because 0 × 3 really is 0 and 0 − 4 really is 6. Paying for steps like that is what the trained policy learned to exploit.</p>
+  </div>
+</section>
+
+<section>
+  <h2>How the system works</h2>
+  <ol class="loop">
+    <li><span>The <b>curriculum</b> picks an arm: one of four skills (add, subtract, multiply, mixed) at one of four chain lengths.</span></li>
+    <li><span>Sixteen fresh problems are generated for that arm. A deterministic verifier knows the full trace of each.</span></li>
+    <li><span>The <b>solver</b> answers each problem eight times. Each attempt is scored, and its advantage is its score relative to the other seven attempts at the same problem (the group-relative idea behind GRPO).</span></li>
+    <li><span>One policy-gradient step updates the solver.</span></li>
+    <li><span>The curriculum is told how useful that arm was, and the loop repeats.</span></li>
+  </ol>
+  <h3>The four curricula differ only in step 5</h3>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>Curriculum</th><th style="text-align:left">Signal fed back to the bandit</th></tr></thead>
+      <tbody>
+        <tr><td>Uniform</td><td style="text-align:left;white-space:normal">None. Every arm is equally likely.</td></tr>
+        <tr><td>Difficulty</td><td style="text-align:left;white-space:normal">Highest when the solver gets about half the problems right.</td></tr>
+        <tr><td>Progress</td><td style="text-align:left;white-space:normal">The measured drop in loss on a separate reference set after the update.</td></tr>
+        <tr><td>Alignment</td><td style="text-align:left;white-space:normal">The cosine between the batch gradient and the reference-set gradient, measured before the update.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="muted">The last three use an upper-confidence-bound bandit over the 16 arms. Training, reference and test problems are kept apart by hashing each problem's content, so no problem can appear in two splits.</p>
+</section>
+
+<section>
+  <h2>What this does not show</h2>
+  <ul>
+    <li>The solver is a small network with about 2,000 weights, not a language model. Whether these patterns hold for an LLM is untested; no LLM training script is included.</li>
+    <li>Runs are matched on the number of practice attempts, not on compute. The progress and alignment curricula do extra work per step to measure their signal.</li>
+    <li>Five seeds per setting. Gaps smaller than the standard deviations in the table should be read as ties.</li>
+    <li>The exploration bonus in the loss was chosen by looking at the uniform curriculum on one seed, then fixed for every run.</li>
+    <li>Why the local reward collapses is an interpretation. What was measured is that the collapsed policy answers 0 on about three quarters of all steps.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Run it</h2>
+  <pre><code>pip install torch
+python -m unittest -v
+python train_cpu.py --steps 3000 --seeds 0 1 2 3 4 --reward sparse
+python report.py        # refresh this page from results/</code></pre>
+  <p class="muted">Each reward setting takes a few minutes on a laptop CPU. The ideas come from recent work on self-generated tasks, adaptive curricula, learning-progress rewards and gradient-alignment task selection; this is a small-scale study in that spirit, not a reproduction of any one paper.</p>
+</section>
+
+</div>
+<script>
+/*DATA-START*/
+const DATA = {"rewards": {"sparse": {"uniform": {"seeds": 5, "final": {"id_full": [0.5829, 0.0672], "id_final": [0.6208, 0.06], "ood_full": [0.3192, 0.0399], "ood_final": [0.4558, 0.0274]}, "curve": [0.0183, 0.08, 0.0904, 0.0908, 0.0938, 0.0896, 0.0954, 0.0946, 0.1017, 0.1087, 0.1158, 0.115, 0.1192, 0.1167, 0.1196, 0.1338, 0.1396, 0.1471, 0.1496, 0.1679, 0.1783, 0.2012, 0.2246, 0.2254, 0.2538, 0.2683, 0.2992, 0.3221, 0.35, 0.3617, 0.3796, 0.4008, 0.4088, 0.4342, 0.4488, 0.4517, 0.4642, 0.4754, 0.4808, 0.4938, 0.5062, 0.5079, 0.5162, 0.5221, 0.5329, 0.5408, 0.5425, 0.5454, 0.5475, 0.5521, 0.5529, 0.5583, 0.56, 0.5633, 0.5646, 0.5742, 0.5767, 0.5796, 0.5812, 0.5829, 0.5829], "lengths": [0.2536, 0.2471, 0.2449, 0.2544]}, "difficulty": {"seeds": 5, "final": {"id_full": [0.2875, 0.0598], "id_final": [0.355, 0.0614], "ood_full": [0.1617, 0.0297], "ood_final": [0.3092, 0.0219]}, "curve": [0.0183, 0.0675, 0.0904, 0.0963, 0.1025, 0.1054, 0.1058, 0.1208, 0.1354, 0.1442, 0.1625, 0.1879, 0.2029, 0.2263, 0.2342, 0.2404, 0.2487, 0.27, 0.2879, 0.2904, 0.2946, 0.3054, 0.3137, 0.3142, 0.3192, 0.3171, 0.3196, 0.3233, 0.3237, 0.3246, 0.3242, 0.3258, 0.3254, 0.3292, 0.3283, 0.3312, 0.3208, 0.3229, 0.3246, 0.3154, 0.3108, 0.3046, 0.31, 0.305, 0.3088, 0.3117, 0.3117, 0.2992, 0.3029, 0.3033, 0.3017, 0.3, 0.2954, 0.3021, 0.3008, 0.29, 0.2888, 0.2904, 0.2883, 0.2917, 0.2875], "lengths": [0.7901, 0.0985, 0.0643, 0.0471]}, "progress": {"seeds": 5, "final": {"id_full": [0.56, 0.0417], "id_final": [0.5992, 0.0378], "ood_full": [0.31, 0.0375], "ood_final": [0.4592, 0.0199]}, "curve": [0.0183, 0.0808, 0.0917, 0.09, 0.0908, 0.0892, 0.0958, 0.0946, 0.1054, 0.1042, 0.1037, 0.1113, 0.1175, 0.1242, 0.14, 0.1483, 0.1679, 0.1704, 0.1812, 0.1842, 0.1954, 0.2071, 0.2158, 0.2363, 0.2571, 0.2633, 0.2938, 0.3083, 0.3275, 0.3392, 0.3442, 0.3663, 0.3808, 0.4067, 0.4271, 0.4371, 0.4487, 0.4587, 0.4717, 0.4804, 0.4879, 0.5008, 0.4938, 0.5112, 0.5158, 0.5183, 0.5246, 0.5267, 0.53, 0.5329, 0.5358, 0.5404, 0.5392, 0.5442, 0.5363, 0.5504, 0.5542, 0.5583, 0.5587, 0.5567, 0.56], "lengths": [0.2485, 0.2513, 0.2279, 0.2722]}, "alignment": {"seeds": 5, "final": {"id_full": [0.6242, 0.0427], "id_final": [0.6517, 0.0387], "ood_full": [0.3492, 0.0498], "ood_final": [0.4692, 0.0385]}, "curve": [0.0183, 0.0579, 0.0921, 0.0912, 0.0938, 0.0963, 0.0938, 0.0979, 0.0954, 0.1033, 0.105, 0.1054, 0.0988, 0.0979, 0.1083, 0.1092, 0.1021, 0.1087, 0.1142, 0.1233, 0.1117, 0.1208, 0.135, 0.1525, 0.1521, 0.1663, 0.1725, 0.1758, 0.1862, 0.2121, 0.2263, 0.2367, 0.2625, 0.2775, 0.3279, 0.3592, 0.3654, 0.3846, 0.4129, 0.4442, 0.4617, 0.4813, 0.5017, 0.5121, 0.5196, 0.5496, 0.5475, 0.5579, 0.5663, 0.5721, 0.5733, 0.5929, 0.5958, 0.5975, 0.6092, 0.6046, 0.6067, 0.6158, 0.6188, 0.6188, 0.6242], "lengths": [0.2219, 0.2068, 0.2473, 0.324]}}, "positional": {"uniform": {"seeds": 5, "final": {"id_full": [0.5292, 0.0521], "id_final": [0.5854, 0.0397], "ood_full": [0.27, 0.045], "ood_final": [0.4175, 0.0227]}, "curve": [0.0183, 0.0921, 0.0917, 0.0917, 0.0958, 0.0988, 0.1075, 0.1137, 0.1167, 0.1208, 0.1229, 0.1283, 0.1229, 0.1258, 0.1325, 0.1375, 0.1404, 0.14, 0.1462, 0.1483, 0.1546, 0.1663, 0.1725, 0.1604, 0.1833, 0.2046, 0.2225, 0.2283, 0.2379, 0.2521, 0.2546, 0.2783, 0.2946, 0.3142, 0.3442, 0.3454, 0.3646, 0.3729, 0.3833, 0.3942, 0.4121, 0.4158, 0.4275, 0.4217, 0.4313, 0.4388, 0.4479, 0.4587, 0.4642, 0.4763, 0.4854, 0.4942, 0.4883, 0.4929, 0.49, 0.4983, 0.5108, 0.5167, 0.5225, 0.5262, 0.5292], "lengths": [0.2536, 0.2471, 0.2449, 0.2544]}, "difficulty": {"seeds": 5, "final": {"id_full": [0.3454, 0.0683], "id_final": [0.4238, 0.055], "ood_full": [0.185, 0.0601], "ood_final": [0.3467, 0.0445]}, "curve": [0.0183, 0.0908, 0.0917, 0.0912, 0.105, 0.1117, 0.1117, 0.12, 0.1133, 0.1254, 0.1313, 0.1387, 0.1579, 0.1825, 0.2, 0.2254, 0.2296, 0.2329, 0.235, 0.2429, 0.2512, 0.2554, 0.2667, 0.2721, 0.2829, 0.2867, 0.2929, 0.2917, 0.2879, 0.2913, 0.2967, 0.3, 0.2975, 0.3, 0.3046, 0.3033, 0.3088, 0.2983, 0.3054, 0.3067, 0.3071, 0.3117, 0.2987, 0.3075, 0.3171, 0.3229, 0.3263, 0.3329, 0.3325, 0.3296, 0.3433, 0.3663, 0.3542, 0.3592, 0.3608, 0.3567, 0.3483, 0.3588, 0.3571, 0.3525, 0.3454], "lengths": [0.6886, 0.1801, 0.072, 0.0593]}, "progress": {"seeds": 5, "final": {"id_full": [0.5062, 0.0359], "id_final": [0.5637, 0.0278], "ood_full": [0.2542, 0.0429], "ood_final": [0.4133, 0.0192]}, "curve": [0.0183, 0.0917, 0.0917, 0.0929, 0.0938, 0.0963, 0.0979, 0.0975, 0.1042, 0.1075, 0.1133, 0.1162, 0.1221, 0.1246, 0.1354, 0.1417, 0.1392, 0.14, 0.1663, 0.1675, 0.1704, 0.1762, 0.1804, 0.1967, 0.2058, 0.2296, 0.2558, 0.2538, 0.2779, 0.2812, 0.2996, 0.3054, 0.3129, 0.3279, 0.3417, 0.3583, 0.3762, 0.4008, 0.4012, 0.4163, 0.4238, 0.4367, 0.4342, 0.4404, 0.4496, 0.4525, 0.4612, 0.4733, 0.4796, 0.4892, 0.4838, 0.4892, 0.4813, 0.4888, 0.4913, 0.495, 0.5012, 0.4992, 0.4967, 0.5075, 0.5062], "lengths": [0.3101, 0.2589, 0.2152, 0.2158]}, "alignment": {"seeds": 5, "final": {"id_full": [0.5262, 0.0378], "id_final": [0.5829, 0.029], "ood_full": [0.2683, 0.0229], "ood_final": [0.4142, 0.0317]}, "curve": [0.0183, 0.0917, 0.0908, 0.0908, 0.095, 0.0967, 0.1004, 0.0908, 0.1021, 0.1067, 0.1108, 0.1229, 0.1204, 0.1113, 0.1179, 0.1196, 0.1329, 0.1475, 0.1446, 0.1533, 0.1663, 0.1763, 0.1787, 0.1875, 0.2067, 0.2304, 0.2492, 0.2437, 0.2679, 0.2779, 0.295, 0.3183, 0.3321, 0.3467, 0.3679, 0.3671, 0.3837, 0.3846, 0.4129, 0.4146, 0.4267, 0.4417, 0.4542, 0.46, 0.4679, 0.4725, 0.4721, 0.4688, 0.4863, 0.4887, 0.5012, 0.5012, 0.5058, 0.5121, 0.5121, 0.5125, 0.5208, 0.5217, 0.5171, 0.525, 0.5262], "lengths": [0.2596, 0.2529, 0.2427, 0.2448]}}, "local": {"uniform": {"seeds": 5, "final": {"id_full": [0.1237, 0.0019], "id_final": [0.2087, 0.0034], "ood_full": [0.0708, 0.0], "ood_final": [0.25, 0.0029]}, "curve": [0.0183, 0.0879, 0.0917, 0.0917, 0.0917, 0.0917, 0.0921, 0.0933, 0.0992, 0.1046, 0.1046, 0.1104, 0.1129, 0.1142, 0.1179, 0.1192, 0.1217, 0.1229, 0.1233, 0.1233, 0.1233, 0.1233, 0.1233, 0.1233, 0.1233, 0.1233, 0.1233, 0.1233, 0.1233, 0.1233, 0.1237, 0.1237, 0.1237, 0.1237, 0.1237, 0.1237, 0.1237, 0.1237, 0.1237, 0.1237, 0.1237, 0.1237, 0.1237, 0.1237, 0.1237, 0.1237, 0.1237, 0.1237, 0.1237, 0.1237, 0.1237, 0.1237, 0.1237, 0.1237, 0.1237, 0.1237, 0.1237, 0.1237, 0.1237, 0.1237, 0.1237], "lengths": [0.2536, 0.2471, 0.2449, 0.2544]}, "difficulty": {"seeds": 5, "final": {"id_full": [0.2408, 0.0501], "id_final": [0.3317, 0.0357], "ood_full": [0.1167, 0.0466], "ood_final": [0.3025, 0.0337]}, "curve": [0.0183, 0.0938, 0.0917, 0.0908, 0.0946, 0.0921, 0.0933, 0.0971, 0.1008, 0.0987, 0.1046, 0.1062, 0.11, 0.11, 0.1171, 0.1154, 0.1167, 0.1162, 0.1162, 0.1171, 0.1171, 0.1225, 0.1242, 0.1242, 0.1254, 0.1292, 0.1358, 0.1379, 0.1379, 0.1492, 0.1504, 0.1537, 0.1521, 0.16, 0.1608, 0.1629, 0.1571, 0.1579, 0.1567, 0.1592, 0.1621, 0.1713, 0.1688, 0.1775, 0.1825, 0.19, 0.1896, 0.1975, 0.2, 0.21, 0.2075, 0.2042, 0.2175, 0.2238, 0.2204, 0.2308, 0.2354, 0.2383, 0.2329, 0.2404, 0.2408], "lengths": [0.3739, 0.1172, 0.2804, 0.2285]}, "progress": {"seeds": 5, "final": {"id_full": [0.4296, 0.1589], "id_final": [0.4838, 0.143], "ood_full": [0.2025, 0.0763], "ood_final": [0.3608, 0.0672]}, "curve": [0.0183, 0.0917, 0.0917, 0.0921, 0.0992, 0.0946, 0.0925, 0.0963, 0.1033, 0.1117, 0.1137, 0.1233, 0.1392, 0.1483, 0.1546, 0.1683, 0.1988, 0.2046, 0.2071, 0.2254, 0.2475, 0.2508, 0.2779, 0.285, 0.3029, 0.3063, 0.3167, 0.3233, 0.3283, 0.3454, 0.3433, 0.3554, 0.35, 0.3521, 0.37, 0.3642, 0.3829, 0.3775, 0.3833, 0.3846, 0.3879, 0.3908, 0.3896, 0.3908, 0.3892, 0.3983, 0.4004, 0.4008, 0.4113, 0.415, 0.4108, 0.4071, 0.4175, 0.4167, 0.4204, 0.4238, 0.4313, 0.4367, 0.4358, 0.4337, 0.4296], "lengths": [0.4164, 0.2075, 0.165, 0.2111]}, "alignment": {"seeds": 5, "final": {"id_full": [0.4917, 0.022], "id_final": [0.5321, 0.0112], "ood_full": [0.2275, 0.0306], "ood_final": [0.3833, 0.0308]}, "curve": [0.0183, 0.0975, 0.0917, 0.0958, 0.0983, 0.0958, 0.0983, 0.1021, 0.1154, 0.1183, 0.1267, 0.1404, 0.1512, 0.1742, 0.2008, 0.2267, 0.2425, 0.2529, 0.2646, 0.2896, 0.305, 0.3129, 0.3217, 0.3429, 0.3412, 0.3417, 0.3546, 0.3629, 0.3663, 0.3821, 0.3871, 0.3975, 0.4042, 0.4146, 0.4108, 0.4096, 0.4192, 0.4204, 0.4321, 0.4346, 0.4367, 0.4429, 0.4467, 0.4458, 0.4529, 0.4471, 0.4604, 0.4692, 0.4725, 0.475, 0.4746, 0.4775, 0.4813, 0.4821, 0.4858, 0.4896, 0.4896, 0.4888, 0.4933, 0.4867, 0.4917], "lengths": [0.3754, 0.2357, 0.1869, 0.2021]}}}, "steps": [0, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 550, 600, 650, 700, 750, 800, 850, 900, 950, 1000, 1050, 1100, 1150, 1200, 1250, 1300, 1350, 1400, 1450, 1500, 1550, 1600, 1650, 1700, 1750, 1800, 1850, 1900, 1950, 2000, 2050, 2100, 2150, 2200, 2250, 2300, 2350, 2400, 2450, 2500, 2550, 2600, 2650, 2700, 2750, 2800, 2850, 2900, 2950, 3000], "rollouts_per_run": 384000, "runs": 60};
+/*DATA-END*/
+
+const MODES = [["uniform", "Uniform"], ["difficulty", "Difficulty"], ["progress", "Progress"], ["alignment", "Alignment"]];
+const REWARDS = [["sparse", "Sparse"], ["positional", "Positional"], ["local", "Local"]].filter(([key]) => DATA.rewards[key]);
+const pct = (x, digits = 1) => (100 * x).toFixed(digits) + "%";
+const color = (mode) => `var(--s-${mode})`;
+const el = (id) => document.getElementById(id);
+let reward = REWARDS.length ? REWARDS[0][0] : null;
+
+function renderFacts() {
+  const total = DATA.runs * DATA.rollouts_per_run;
+  el("facts").innerHTML =
+    `<span><b>${DATA.runs}</b> training runs</span>` +
+    `<span><b>${(total / 1e6).toFixed(1)} million</b> practice attempts</span>` +
+    `<span><b>${MODES.length}</b> curricula × <b>${REWARDS.length}</b> rewards × <b>5</b> seeds</span>` +
+    `<span>CPU only</span>`;
+}
+
+function renderFindings() {
+  const f = (r, m, k = "id_full") => DATA.rewards[r][m].final[k][0];
+  const items = [
+    [pct(f("sparse", "uniform"), 0), "uniform, sparse reward",
+     `<b>No curriculum clearly beats picking problems at random.</b> With the sparse reward, uniform reaches ${pct(f("sparse", "uniform"))}, progress ${pct(f("sparse", "progress"))} and alignment ${pct(f("sparse", "alignment"))}. Those gaps are about the size of the seed-to-seed spread.`],
+    [pct(f("sparse", "difficulty"), 0), "difficulty, sparse reward",
+     `<b>Chasing 50% success backfires.</b> The difficulty curriculum spends ${pct(DATA.rewards.sparse.difficulty.lengths[0], 0)} of its batches on one-step problems and ends well below the other three under the sparse and positional rewards.`],
+    [pct(f("local", "uniform"), 0), "uniform, local reward",
+     `<b>A reward that can be gamed gets gamed, and a curriculum can limit the damage.</b> Paying for locally valid steps collapses the uniform run to ${pct(f("local", "uniform"))}. Under the same reward, progress reaches ${pct(f("local", "progress"))} and alignment ${pct(f("local", "alignment"))}.`],
+    [pct(f("sparse", "alignment", "ood_full"), 0), "longer chains, best run",
+     `<b>Longer chains are much harder.</b> On 6- and 8-step problems the best setting gets ${pct(f("sparse", "alignment", "ood_full"))} of traces fully right, against ${pct(f("sparse", "alignment"))} on the lengths it trained on. Partial credit for steps did not help: for three of the four curricula, the sparse reward ended ahead of the positional one.`],
+  ];
+  el("findings").innerHTML = items.map(([big, cap, text]) =>
+    `<li><div class="big">${big}<small>${cap}</small></div><p>${text}</p></li>`).join("");
+}
+
+function renderSwitch() {
+  el("reward-switch").innerHTML = REWARDS.map(([key, label]) =>
+    `<button type="button" id="reward-${key}" data-reward="${key}" aria-pressed="${key === reward}">${label}</button>`).join("");
+  el("reward-switch").onclick = (event) => {
+    const key = event.target.dataset.reward;
+    if (!key) return;
+    reward = key;
+    try { localStorage.setItem("evolverl-reward", key); } catch (error) { /* storage unavailable */ }
+    renderSwitch(); renderChart(); renderTables();
+  };
+  el("legend").innerHTML = MODES.map(([key, label]) => `<span><i style="background:${color(key)}"></i>${label}</span>`).join("");
+}
+
+function renderChart() {
+  const W = 820, H = 360, M = { l: 44, r: 16, t: 12, b: 34 };
+  const steps = DATA.steps, series = DATA.rewards[reward];
+  const top = Math.max(0.1, Math.ceil(Math.max(...MODES.flatMap(([m]) => series[m].curve)) * 10) / 10);
+  const x = (s) => M.l + (s / steps[steps.length - 1]) * (W - M.l - M.r);
+  const y = (v) => H - M.b - (v / top) * (H - M.t - M.b);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Held-out full-trace accuracy against training step for each curriculum, ${reward} reward">`;
+  for (let v = 0; v <= top + 1e-9; v += 0.1) {
+    svg += `<line x1="${M.l}" x2="${W - M.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--rule)" stroke-width="1"/>` +
+           `<text x="${M.l - 8}" y="${y(v) + 4}" text-anchor="end">${Math.round(v * 100)}%</text>`;
+  }
+  for (let s = 0; s <= steps[steps.length - 1]; s += 500) {
+    svg += `<text x="${x(s)}" y="${H - M.b + 18}" text-anchor="middle">${s}</text>`;
+  }
+  svg += `<line x1="${M.l}" x2="${W - M.r}" y1="${y(0)}" y2="${y(0)}" stroke="var(--axis)" stroke-width="1"/>` +
+         `<text x="${W - M.r}" y="${H - 2}" text-anchor="end">training step</text>`;
+  for (const [mode] of MODES) {
+    const d = series[mode].curve.map((v, i) => `${i ? "L" : "M"}${x(steps[i]).toFixed(1)} ${y(v).toFixed(1)}`).join(" ");
+    svg += `<path d="${d}" fill="none" stroke="${color(mode)}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+  }
+  svg += `<g id="cursor" hidden><line id="cursor-line" y1="${M.t}" y2="${y(0)}" stroke="var(--axis)" stroke-width="1"/>` +
+         MODES.map(([mode]) => `<circle id="dot-${mode}" r="4.5" fill="${color(mode)}" stroke="var(--surface)" stroke-width="2"/>`).join("") + `</g>` +
+         `<rect id="hit" x="${M.l}" y="${M.t}" width="${W - M.l - M.r}" height="${H - M.t - M.b}" fill="transparent"/></svg>` +
+         `<div class="tip" id="tip" hidden></div>`;
+  const chart = el("chart");
+  chart.innerHTML = svg;
+  const tip = el("tip"), cursor = chart.querySelector("#cursor");
+  const move = (event) => {
+    const box = chart.querySelector("svg").getBoundingClientRect();
+    const px = ((event.clientX - box.left) / box.width) * W;
+    const i = Math.max(0, Math.min(steps.length - 1, Math.round(((px - M.l) / (W - M.l - M.r)) * (steps.length - 1))));
+    cursor.removeAttribute("hidden");
+    chart.querySelector("#cursor-line").setAttribute("x1", x(steps[i]));
+    chart.querySelector("#cursor-line").setAttribute("x2", x(steps[i]));
+    for (const [mode] of MODES) {
+      const dot = chart.querySelector(`#dot-${mode}`);
+      dot.setAttribute("cx", x(steps[i])); dot.setAttribute("cy", y(series[mode].curve[i]));
+    }
+    const rows = MODES.map(([mode, label]) => [label, mode, series[mode].curve[i]]).sort((a, b) => b[2] - a[2]);
+    tip.innerHTML = `<div class="muted">step ${steps[i]}</div>` + rows.map(([label, mode, v]) =>
+      `<div><span><i style="background:${color(mode)}"></i>${label}</span><span class="num">${pct(v)}</span></div>`).join("");
+    tip.hidden = false;
+    const left = (x(steps[i]) / W) * box.width;
+    tip.style.left = (left > box.width / 2 ? left - tip.offsetWidth - 12 : left + 12) + "px";
+  };
+  const leave = () => { cursor.setAttribute("hidden", ""); tip.hidden = true; };
+  const hit = chart.querySelector("#hit");
+  hit.addEventListener("pointermove", move); hit.addEventListener("pointerdown", move); hit.addEventListener("pointerleave", leave);
+  el("chart-note").textContent = `Held-out accuracy (every step right) on the chain lengths used in training, ${REWARDS.find(([k]) => k === reward)[1].toLowerCase()} reward, mean of five seeds. Every run starts near ${pct(series.uniform.curve[0])}.`;
+}
+
+function renderTables() {
+  const series = DATA.rewards[reward];
+  const cell = ([mean, sd]) => `<td class="num">${pct(mean)} <span class="sd">± ${(100 * sd).toFixed(1)}</span></td>`;
+  el("final-table").innerHTML =
+    `<thead><tr><th>Curriculum</th><th>Whole trace</th><th>Final answer</th><th>Longer chains, whole trace</th><th>Longer chains, final answer</th></tr></thead><tbody>` +
+    MODES.map(([mode, label]) => {
+      const f = series[mode].final;
+      return `<tr><td><span class="key" style="background:${color(mode)}"></span>${label}</td>${cell(f.id_full)}${cell(f.id_final)}${cell(f.ood_full)}${cell(f.ood_final)}</tr>`;
+    }).join("") + `</tbody>`;
+  const shades = [0.3, 0.5, 0.75, 1];
+  el("length-table").innerHTML =
+    `<thead><tr><th>Curriculum</th><th>1 step</th><th>2 steps</th><th>3 steps</th><th>4 steps</th><th style="text-align:left">Share</th></tr></thead><tbody>` +
+    MODES.map(([mode, label]) => {
+      const shares = series[mode].lengths;
+      const bars = shares.map((s, i) => `<span title="${i + 1} step${i ? "s" : ""}: ${pct(s, 0)}" style="flex:${s};background:var(--s-uniform);opacity:${shades[i]}"></span>`).join("");
+      return `<tr><td>${label}</td>${shares.map((s) => `<td class="num">${pct(s, 0)}</td>`).join("")}<td><div class="bars">${bars}</div></td></tr>`;
+    }).join("") + `</tbody>`;
+}
+
+const TASK = { start: 7, steps: [["add", 8, "Add 8"], ["mul", 3, "Multiply by 3"], ["sub", 4, "Subtract 4"]] };
+const applyOp = (op, value, k) => (((op === "add" ? value + k : op === "sub" ? value - k : value * k) % 10) + 10) % 10;
+
+function renderVerifier() {
+  const defaults = [5, 5, 0];
+  el("steps").innerHTML = TASK.steps.map(([, , label], i) =>
+    `<label class="step" for="answer-${i}"><span>${label}</span><input id="answer-${i}" type="number" inputmode="numeric" min="0" max="9" value="${defaults[i]}">` +
+    `<span class="marks" id="marks-${i}"></span></label>`).join("");
+  el("steps").addEventListener("input", scoreVerifier);
+  scoreVerifier();
+}
+
+function scoreVerifier() {
+  const answer = TASK.steps.map((_, i) => Math.max(0, Math.min(9, parseInt(el(`answer-${i}`).value, 10) || 0)));
+  const truth = []; let value = TASK.start;
+  for (const [op, k] of TASK.steps) { value = applyOp(op, value, k); truth.push(value); }
+  const positional = answer.map((a, i) => a === truth[i]);
+  const local = answer.map((a, i) => a === applyOp(TASK.steps[i][0], i ? answer[i - 1] : TASK.start, TASK.steps[i][1]));
+  const exact = positional.every(Boolean) ? 1 : 0;
+  const blend = (credit) => 0.7 * exact + 0.3 * credit.filter(Boolean).length / credit.length;
+  const mark = (ok, name) => `<span class="${ok ? "ok" : "no"}">${ok ? "✓" : "✗"} ${name}</span>`;
+  answer.forEach((_, i) => { el(`marks-${i}`).innerHTML = mark(positional[i], "positional") + mark(local[i], "local"); });
+  el("score-sparse").textContent = exact.toFixed(2);
+  el("score-positional").textContent = blend(positional).toFixed(2);
+  el("score-local").textContent = blend(local).toFixed(2);
+}
+
+if (reward) {
+  try { const saved = localStorage.getItem("evolverl-reward"); if (saved && DATA.rewards[saved]) reward = saved; } catch (error) { /* storage unavailable */ }
+  renderFacts(); renderFindings(); renderSwitch(); renderChart(); renderTables();
+}
+renderVerifier();
+</script>
+</body>
+</html>
