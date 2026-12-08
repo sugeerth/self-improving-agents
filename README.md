@@ -14,6 +14,12 @@ number moved.
 Each folder is self-contained: its own README, dependencies and tests. Nothing is imported
 across folders.
 
+## Try it in Colab
+
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/sugeerth/self-improving-agents/blob/main/examples/quickstart.ipynb)
+
+[`examples/quickstart.ipynb`](examples/quickstart.ipynb) runs `rule-evolution` and the `graph-agents` demo on a free Colab CPU in under a minute. Standard library only, no API key.
+
 ## Run the tests
 
 ```bash
