@@ -1,8 +1,51 @@
 # self-improving-agents
 
+[![ci](https://github.com/sugeerth/self-improving-agents/actions/workflows/ci.yml/badge.svg)](https://github.com/sugeerth/self-improving-agents/actions/workflows/ci.yml)
+[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/sugeerth/self-improving-agents/blob/main/examples/quickstart.ipynb)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
 **Agents that improve themselves against a score you can check.** Four projects with the same
 loop at different levels: propose a change, measure it on held-out data, keep it only if the
 number moved.
+
+## See it in one minute
+
+Open the notebook above on a free Colab CPU. Standard library only, no API key. It evolves two
+extraction rules and prints the held-out score before and after:
+
+```text
+email     | baseline F1 0.714 -> final F1 1.000 (+0.286)
+phone     | baseline F1 0.154 -> final F1 0.892 (+0.738)    # with --no-meta
+```
+
+Then it trains a graph of agents and prints the routes it learned:
+
+```text
+edges: 16 initial  ->  21 after prune/rewire
+
+learned routes (greedy):
+  code      dispatcher -> senior_coder -> publisher
+  research  dispatcher -> researcher -> publisher
+  analysis  dispatcher -> data_analyst -> publisher
+```
+
+## The loop all four share
+
+```mermaid
+flowchart LR
+    P[Propose a change] --> M[Measure on held-out data]
+    M --> K{"Did the score improve?"}
+    K -- yes --> A[Keep it]
+    K -- no --> D[Discard it]
+    A --> P
+    D --> P
+```
+
+What changes between folders is the thing being improved: a regex, the routing between agents,
+a RAG configuration, or a training run. The rule is the same in each: the score that decides is
+never the one the search was steered by.
+
+## What's inside
 
 | Folder | What improves itself | Measured by | Dependencies |
 |---|---|---|---|
@@ -13,12 +56,6 @@ number moved.
 
 Each folder is self-contained: its own README, dependencies and tests. Nothing is imported
 across folders.
-
-## Try it in Colab
-
-[![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/sugeerth/self-improving-agents/blob/main/examples/quickstart.ipynb)
-
-[`examples/quickstart.ipynb`](examples/quickstart.ipynb) runs `rule-evolution` and the `graph-agents` demo on a free Colab CPU in under a minute. Standard library only, no API key.
 
 ## Run the tests
 
